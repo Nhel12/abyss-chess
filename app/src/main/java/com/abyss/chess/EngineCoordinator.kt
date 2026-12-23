@@ -84,13 +84,13 @@ object EngineCoordinator {
                 val cls = classifier ?: return@launch
 
                 if (!cls.isLearned()) {
-                    val ok = cls.learnFromBoard(board)
+                    val ok = cls.loadCalibration(context)
                     if (!ok) {
-                        statusText = "Collapse panel + start a new game from move 1"
+                        statusText = "Calibration image missing — upload calibration_board.png"
                         ArrowOverlayService.instance?.clearArrow()
                         return@launch
                     }
-                    statusText = "Learned"
+                    statusText = "Calibrated"
                 }
 
                 val raw = cls.classifyBoard(board)
@@ -104,8 +104,8 @@ object EngineCoordinator {
                     if (detected != null) userIsWhite = detected
                 }
 
-                if (pieceCount < 12) {
-                    statusText = "Read $pieceCount pieces — panel off board?"
+                if (pieceCount < 6) {
+                    statusText = "Read $pieceCount pieces — board detected?"
                     ArrowOverlayService.instance?.clearArrow()
                     return@launch
                 }
