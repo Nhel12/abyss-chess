@@ -15,30 +15,52 @@ jobs:
         run: |
           mkdir -p app/src/main/jniLibs/arm64-v8a
           cd app/src/main/jniLibs/arm64-v8a
-          URL1="https://github.com/official-stockfish/Stockfish/releases/download/sf_17.1/stockfish-android-arm64-universal.tar.gz"
-          URL2="https://github.com/official-stockfish/Stockfish/releases/download/sf_17/stockfish-android-arm64-universal.tar.gz"
-          URL3="https://github.com/official-stockfish/Stockfish/releases/download/sf_16.1/stockfish-android-arm64-universal.tar.gz"
-          for u in "$URL1" "$URL2" "$URL3"; do
+
+          URLS=(
+            "https://github.com/official-stockfish/Stockfish/releases/download/sf_19/stockfish-android-arm64-universal.tar.gz"
+            "https://github.com/official-stockfish/Stockfish/releases/download/sf_18/stockfish-android-arm64-universal.tar.gz"
+            "https://github.com/official-stockfish/Stockfish/releases/download/sf_16.1/stockfish-android-arm64-universal.tar.gz"
+          )
+
+          DOWNLOADED=0
+          for u in "${URLS[@]}"; do
             echo "Trying $u"
+            rm -f sf.tgz
             if curl -fL --retry 2 --connect-timeout 15 -o sf.tgz "$u"; then
+              SIZE=$(wc -c < sf.tgz)
+              echo "Downloaded $SIZE bytes"
+              if [ "$SIZE" -lt 1000000 ]; then
+                echo "Too small, skipping"
+                continue
+              fi
+
               if gzip -t sf.tgz 2>/dev/null; then
                 tar -xzf sf.tgz
                 rm sf.tgz
                 SF=$(find . -maxdepth 3 -type f -name "stockfish*" | head -1)
-                if [ -n "$SF" ]; then
+                if [ -n "$SF" ] && [ -s "$SF" ]; then
                   cp "$SF" libstockfish.so
-                  echo "OK: extracted $SF"
+                  echo "OK extracted: $SF"
+                  DOWNLOADED=1
                   break
                 fi
               else
                 cp sf.tgz libstockfish.so
-                echo "OK: raw binary"
+                echo "OK raw binary"
+                DOWNLOADED=1
                 break
               fi
             fi
           done
+
+          if [ "$DOWNLOADED" != "1" ]; then
+            echo "ERROR: no Stockfish URL worked"
+            exit 1
+          fi
+
           chmod +x libstockfish.so
           ls -la
+          file libstockfish.so || true
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
