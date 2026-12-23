@@ -3,6 +3,7 @@ package com.abyss.chess
 import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
@@ -34,7 +35,12 @@ class MainActivity : AppCompatActivity() {
             } else {
                 startService(svc)
             }
-            Toast.makeText(this, "Capture started", Toast.LENGTH_SHORT).show()
+            startService(Intent(this, ArrowOverlayService::class.java))
+            startService(Intent(this, ControlOverlayService::class.java))
+            statusLabel.text = "Running — open chess.com"
+            Toast.makeText(this, "Cheat started", Toast.LENGTH_SHORT).show()
+        } else {
+            statusLabel.text = "Capture permission denied"
         }
     }
 
@@ -45,11 +51,9 @@ class MainActivity : AppCompatActivity() {
         eloSlider = findViewById(R.id.eloSlider)
         eloLabel = findViewById(R.id.eloLabel)
         statusLabel = findViewById(R.id.statusLabel)
-        val btnCapture: Button = findViewById(R.id.btnCapture)
-        val btnOverlay: Button = findViewById(R.id.btnOverlay)
-        val btnWhite: Button = findViewById(R.id.btnWhite)
-        val btnBlack: Button = findViewById(R.id.btnBlack)
-        val btnAnalyze: Button = findViewById(R.id.btnAnalyze)
+        val btnStart: Button = findViewById(R.id.btnStart)
+        val btnStop: Button = findViewById(R.id.btnStop)
+        val btnTest: Button = findViewById(R.id.btnTest)
 
         eloSlider.max = 3000 - 100
         eloSlider.progress = (EngineCoordinator.targetElo - 100).coerceAtLeast(0)
@@ -65,32 +69,37 @@ class MainActivity : AppCompatActivity() {
             override fun onStopTrackingTouch(sb: SeekBar?) {}
         })
 
-        btnCapture.setOnClickListener {
+        btnStart.setOnClickListener {
+            if (!Settings.canDrawOverlays(this)) {
+                Toast.makeText(this, "Allow 'Draw over other apps' first", Toast.LENGTH_LONG).show()
+                startActivity(
+                    Intent(
+                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        Uri.parse("package:$packageName")
+                    )
+                )
+                return@setOnClickListener
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+            ) {
+                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1001)
+            }
             val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
             projectionLauncher.launch(mpm.createScreenCaptureIntent())
         }
 
-        btnOverlay.setOnClickListener {
-            if (!Settings.canDrawOverlays(this)) {
-                startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
-            } else {
-                startService(Intent(this, ArrowOverlayService::class.java))
-                Toast.makeText(this, "Overlay ready", Toast.LENGTH_SHORT).show()
-            }
+        btnStop.setOnClickListener {
+            stopService(Intent(this, ScreenCaptureService::class.java))
+            stopService(Intent(this, ArrowOverlayService::class.java))
+            stopService(Intent(this, ControlOverlayService::class.java))
+            EngineCoordinator.stop()
+            statusLabel.text = "Stopped"
         }
 
-        btnWhite.setOnClickListener {
-            EngineCoordinator.userIsWhite = true
-            statusLabel.text = "Color: white"
-        }
-        btnBlack.setOnClickListener {
-            EngineCoordinator.userIsWhite = false
-            statusLabel.text = "Color: black"
-        }
-
-        btnAnalyze.setOnClickListener {
+        btnTest.setOnClickListener {
             if (EngineCoordinator.ensureStarted(this)) {
-                statusLabel.text = "Engine ready — waiting for next frame"
+                statusLabel.text = "Engine ready"
             } else {
                 statusLabel.text = "Engine failed — check libstockfish.so"
             }
