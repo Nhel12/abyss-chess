@@ -10,21 +10,28 @@ class PieceClassifier(context: Context) {
 
     private val assetTemplates: List<Template> = loadAssetTemplates(context)
     private val learnedTemplates = mutableMapOf<String, FloatArray>()
-    private var occupancyThreshold = 0.06f
+    private var emptyLightSig: FloatArray? = null
+    private var emptyDarkSig: FloatArray? = null
     private var learnedReady = false
-    private var learnedWhiteBottom = true
 
     companion object {
         private const val SIZE = 32
+        private const val EMPTY_SIM_THRESHOLD = 0.70f
+        private const val PIECE_MATCH_THRESHOLD = 0.30f
         private const val ASSET_THRESHOLD = 0.55f
-        private const val LEARNED_THRESHOLD = 0.30f
     }
 
     private data class Template(val name: String, val sig: FloatArray)
-    private data class CellData(val sig: FloatArray, val energy: Float, val lum: Float)
+    private data class CellData(val sig: FloatArray, val lum: Float)
 
     fun isLearned(): Boolean = learnedReady
-    fun learnedWhiteBottom(): Boolean = learnedWhiteBottom
+
+    fun reset() {
+        learnedReady = false
+        learnedTemplates.clear()
+        emptyLightSig = null
+        emptyDarkSig = null
+    }
 
     private fun loadAssetTemplates(ctx: Context): List<Template> {
         val names = listOf(
@@ -52,49 +59,75 @@ class PieceClassifier(context: Context) {
 
         val cells = extractCells(board)
         val data = Array(64) { analyzeCell(cells[it]) }
-        val energies = FloatArray(64) { data[it].energy }
 
-        fun avgRange(r: IntRange): Float {
-            var s = 0f
-            var n = 0
-            for (i in r) {
-                s += energies[i]
-                n++
-            }
-            return if (n == 0) 0f else s / n
+        val lightList = mutableListOf<FloatArray>()
+        val darkList = mutableListOf<FloatArray>()
+        for (r in 2..5) for (c in 0..7) {
+            val idx = r * 8 + c
+            if ((r + c) % 2 == 0) lightList.add(data[idx].sig) else darkList.add(data[idx].sig)
+        }
+        if (lightList.size < 8 || darkList.size < 8) return false
+
+        val lightAvg = average(lightList)
+        val darkAvg = average(darkList)
+
+        var midMatch = 0
+        for (r in 2..5) for (c in 0..7) {
+            val idx = r * 8 + c
+            val e = if ((r + c) % 2 == 0) lightAvg else darkAvg
+            if (ncc(data[idx].sig, e) > 0.60f) midMatch++
         }
 
-        val top = avgRange(0..15)
-        val bottom = avgRange(48..63)
-        val middle = avgRange(16..47)
+        var edgeMatch = 0
+        for (i in 0..15) {
+            val r = i / 8
+            val c = i % 8
+            val e = if ((r + c) % 2 == 0) lightAvg else darkAvg
+            if (ncc(data[i].sig, e) > 0.60f) edgeMatch++
+        }
+        for (i in 48..63) {
+            val r = i / 8
+            val c = i % 8
+            val e = if ((r + c) % 2 == 0) lightAvg else darkAvg
+            if (ncc(data[i].sig, e) > 0.60f) edgeMatch++
+        }
 
-        // require a clean starting board: both back ranks populated, middle mostly empty
-        if (top < middle * 1.25f || bottom < middle * 1.25f) return false
+        if (midMatch < 22 || edgeMatch > 10) return false
 
         var topLum = 0f
-        var bottomLum = 0f
+        var botLum = 0f
         for (i in 0..15) topLum += data[i].lum
-        for (i in 48..63) bottomLum += data[i].lum
+        for (i in 48..63) botLum += data[i].lum
         topLum /= 16f
-        bottomLum /= 16f
-
-        // black pieces are darker -> lower luminance
-        val topIsBlack = topLum < bottomLum
+        botLum /= 16f
+        val topIsBlack = topLum < botLum
         val topColor = if (topIsBlack) "black" else "white"
-        val bottomColor = if (topIsBlack) "white" else "black"
-        learnedWhiteBottom = bottomColor == "white"
+        val botColor = if (topIsBlack) "white" else "black"
 
         val backRank = listOf("rook", "knight", "bishop", "queen", "king", "bishop", "knight", "rook")
 
+        learnedTemplates.clear()
         for (f in 0..7) {
             learnedTemplates["${topColor}_${backRank[f]}"] = data[f].sig
             learnedTemplates["${topColor}_pawn"] = data[8 + f].sig
-            learnedTemplates["${bottomColor}_pawn"] = data[48 + f].sig
-            learnedTemplates["${bottomColor}_${backRank[f]}"] = data[56 + f].sig
+            learnedTemplates["${botColor}_pawn"] = data[48 + f].sig
+            learnedTemplates["${botColor}_${backRank[f]}"] = data[56 + f].sig
+        }
+        emptyLightSig = lightAvg
+        emptyDarkSig = darkAvg
+
+        var count = 0
+        for (r in 0 until 8) for (c in 0 until 8) {
+            val idx = r * 8 + c
+            if (classifyFromData(data[idx], r, c) != ' ') count++
+        }
+        if (count < 26) {
+            learnedTemplates.clear()
+            emptyLightSig = null
+            emptyDarkSig = null
+            return false
         }
 
-        val meanOcc = (top + bottom) / 2f
-        occupancyThreshold = middle + (meanOcc - middle) * 0.35f
         learnedReady = true
         return true
     }
@@ -106,16 +139,19 @@ class PieceClassifier(context: Context) {
         for (row in 0 until 8) {
             for (col in 0 until 8) {
                 val square = Bitmap.createBitmap(boardBitmap, col * sqSize, row * sqSize, sqSize, sqSize)
-                rows[row][col] = classifySquare(square)
+                val data = analyzeCell(square)
+                rows[row][col] = classifyFromData(data, row, col)
             }
         }
         return buildFenFromRows(rows)
     }
 
-    private fun classifySquare(square: Bitmap): Char {
-        val scaled = Bitmap.createScaledBitmap(square, SIZE, SIZE, true)
-        val cd = analyzeCell(scaled)
-        if (cd.energy < occupancyThreshold) return ' '
+    private fun classifyFromData(cd: CellData, row: Int, col: Int): Char {
+        val emptySig = if ((row + col) % 2 == 0) emptyLightSig else emptyDarkSig
+        if (emptySig != null) {
+            val emptySim = ncc(cd.sig, emptySig)
+            if (emptySim > EMPTY_SIM_THRESHOLD) return ' '
+        }
 
         var bestScore = -1f
         var bestName = ""
@@ -128,7 +164,7 @@ class PieceClassifier(context: Context) {
                     bestName = name
                 }
             }
-            if (bestScore >= LEARNED_THRESHOLD) return nameToFen(bestName)
+            if (bestScore >= PIECE_MATCH_THRESHOLD) return nameToFen(bestName)
         }
 
         for (t in assetTemplates) {
@@ -187,6 +223,14 @@ class PieceClassifier(context: Context) {
         }
     }
 
+    private fun average(list: List<FloatArray>): FloatArray {
+        val out = FloatArray(list[0].size)
+        for (arr in list) for (i in arr.indices) out[i] += arr[i]
+        val n = list.size.toFloat()
+        for (i in out.indices) out[i] /= n
+        return out
+    }
+
     private fun analyzeCell(src: Bitmap): CellData {
         val gray = FloatArray(SIZE * SIZE)
         var lumSum = 0f
@@ -195,33 +239,43 @@ class PieceClassifier(context: Context) {
             val sx = (x.toFloat() * src.width / SIZE).toInt().coerceIn(0, src.width - 1)
             val sy = (y.toFloat() * src.height / SIZE).toInt().coerceIn(0, src.height - 1)
             val c = src.getPixel(sx, sy)
+            val r = Color.red(c)
+            val g = Color.green(c)
+            val b = Color.blue(c)
             val a = Color.alpha(c)
-            val lum = Color.red(c) * 0.299f + Color.green(c) * 0.587f + Color.blue(c) * 0.114f
-            lumSum += lum
-            gray[y * SIZE + x] = if (a < 40) 0f else lum / 255f * (a / 255f)
+
+            val isArrow = a > 40 && r < 100 && (g > 200 || b > 200)
+            if (isArrow) {
+                gray[y * SIZE + x] = -1f
+            } else {
+                val lum = r * 0.299f + g * 0.587f + b * 0.114f
+                lumSum += lum
+                gray[y * SIZE + x] = if (a < 40) 0f else lum / 255f * (a / 255f)
+            }
         }
 
-        val edge = FloatArray(SIZE * SIZE)
-        var sumEdge = 0f
+        var validCount = 0
+        var validSum = 0f
+        for (v in gray) if (v >= 0f) { validSum += v; validCount++ }
+        val fill = if (validCount > 0) validSum / validCount else 0f
+        for (i in gray.indices) if (gray[i] < 0f) gray[i] = fill
 
+        val edge = FloatArray(SIZE * SIZE)
         for (y in 1 until SIZE - 1) for (x in 1 until SIZE - 1) {
             val gx = gray[(y - 1) * SIZE + (x - 1)] * -1 + gray[(y - 1) * SIZE + (x + 1)] * 1 +
                     gray[y * SIZE + (x - 1)] * -2 + gray[y * SIZE + (x + 1)] * 2 +
                     gray[(y + 1) * SIZE + (x - 1)] * -1 + gray[(y + 1) * SIZE + (x + 1)] * 1
             val gy = gray[(y - 1) * SIZE + (x - 1)] * -1 + gray[(y - 1) * SIZE + x] * -2 + gray[(y - 1) * SIZE + (x + 1)] * -1 +
                     gray[(y + 1) * SIZE + (x - 1)] * 1 + gray[(y + 1) * SIZE + x] * 2 + gray[(y + 1) * SIZE + (x + 1)] * 1
-            val mag = sqrt(gx * gx + gy * gy)
-            edge[y * SIZE + x] = mag
-            sumEdge += mag
+            edge[y * SIZE + x] = sqrt(gx * gx + gy * gy)
         }
 
         var max = 0f
         for (v in edge) if (v > max) max = v
         if (max > 0f) for (i in edge.indices) edge[i] = edge[i] / max
 
-        val energy = sumEdge / (SIZE * SIZE)
-        val lum = lumSum / (SIZE * SIZE) / 255f
-        return CellData(edge, energy, lum)
+        val lum = if (validCount > 0) validSum / validCount else 0f
+        return CellData(edge, lum)
     }
 
     private fun ncc(a: FloatArray, b: FloatArray): Float {
