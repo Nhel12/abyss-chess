@@ -12,10 +12,10 @@ class PieceClassifier(context: Context) {
 
     companion object {
         private const val SIZE = 32
-        private const val MATCH_THRESHOLD = 0.72f
+        private const val MATCH_THRESHOLD = 0.55f
     }
 
-    private data class Template(val name: String, val edge: FloatArray)
+    private data class Template(val name: String, val sig: FloatArray)
 
     private fun loadTemplates(ctx: Context): List<Template> {
         val names = listOf(
@@ -29,7 +29,7 @@ class PieceClassifier(context: Context) {
             try {
                 ctx.assets.open("pieces/$n.png").use { stream ->
                     val bmp = BitmapFactory.decodeStream(stream)
-                    out.add(Template(n, edgeSignature(bmp)))
+                    out.add(Template(n, silhouetteSignature(bmp)))
                 }
             } catch (_: Exception) {
             }
@@ -54,13 +54,21 @@ class PieceClassifier(context: Context) {
 
     private fun classifySquare(square: Bitmap): Char {
         val scaled = Bitmap.createScaledBitmap(square, SIZE, SIZE, true)
-        val edge = edgeSignature(scaled)
+        val sig = silhouetteSignature(scaled)
+
+        var nonZero = 0
+        for (v in sig) if (v > 0.15f) nonZero++
+        if (nonZero < 40) return ' '
+
         var bestScore = -1f
         var bestName = ""
 
         for (t in templates) {
-            val score = ncc(edge, t.edge)
-            if (score > bestScore) { bestScore = score; bestName = t.name }
+            val score = ncc(sig, t.sig)
+            if (score > bestScore) {
+                bestScore = score
+                bestName = t.name
+            }
         }
 
         if (bestScore < MATCH_THRESHOLD) return ' '
@@ -93,15 +101,25 @@ class PieceClassifier(context: Context) {
         return sb.toString()
     }
 
-    private fun edgeSignature(src: Bitmap): FloatArray {
+    /**
+     * Alpha-aware silhouette: pixels with alpha < 40 are treated as background (0),
+     * otherwise luminance normalized. This handles transparent PNG templates.
+     */
+    private fun silhouetteSignature(src: Bitmap): FloatArray {
         val gray = FloatArray(SIZE * SIZE)
         for (y in 0 until SIZE) for (x in 0 until SIZE) {
             val sx = (x.toFloat() * src.width / SIZE).toInt().coerceIn(0, src.width - 1)
             val sy = (y.toFloat() * src.height / SIZE).toInt().coerceIn(0, src.height - 1)
             val c = src.getPixel(sx, sy)
-            val lum = (Color.red(c) * 0.299f + Color.green(c) * 0.587f + Color.blue(c) * 0.114f)
-            gray[y * SIZE + x] = lum / 255f
+            val a = Color.alpha(c)
+            if (a < 40) {
+                gray[y * SIZE + x] = 0f
+            } else {
+                val lum = Color.red(c) * 0.299f + Color.green(c) * 0.587f + Color.blue(c) * 0.114f
+                gray[y * SIZE + x] = lum / 255f * (a / 255f)
+            }
         }
+
         val edge = FloatArray(SIZE * SIZE)
         for (y in 1 until SIZE - 1) for (x in 1 until SIZE - 1) {
             val gx = gray[(y-1)*SIZE+(x-1)]*-1 + gray[(y-1)*SIZE+(x+1)]*1 +
@@ -111,6 +129,7 @@ class PieceClassifier(context: Context) {
                      gray[(y+1)*SIZE+(x-1)]*1  + gray[(y+1)*SIZE+(x)]*2  + gray[(y+1)*SIZE+(x+1)]*1
             edge[y * SIZE + x] = sqrt(gx*gx + gy*gy)
         }
+
         var max = 0f
         for (v in edge) if (v > max) max = v
         if (max > 0f) for (i in edge.indices) edge[i] = edge[i] / max
