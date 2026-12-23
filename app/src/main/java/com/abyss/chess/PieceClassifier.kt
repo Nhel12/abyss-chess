@@ -12,6 +12,7 @@ class PieceClassifier(context: Context) {
     private val learnedTemplates = mutableMapOf<String, FloatArray>()
     private var occupancyThreshold = 0.06f
     private var learnedReady = false
+    private var learnedWhiteBottom = true
 
     companion object {
         private const val SIZE = 32
@@ -23,6 +24,7 @@ class PieceClassifier(context: Context) {
     private data class CellData(val sig: FloatArray, val energy: Float, val lum: Float)
 
     fun isLearned(): Boolean = learnedReady
+    fun learnedWhiteBottom(): Boolean = learnedWhiteBottom
 
     private fun loadAssetTemplates(ctx: Context): List<Template> {
         val names = listOf(
@@ -46,6 +48,7 @@ class PieceClassifier(context: Context) {
 
     fun learnFromBoard(board: Bitmap): Boolean {
         if (learnedReady) return true
+        if (board.width < 64 || board.height < 64) return false
 
         val cells = extractCells(board)
         val data = Array(64) { analyzeCell(cells[it]) }
@@ -65,7 +68,8 @@ class PieceClassifier(context: Context) {
         val bottom = avgRange(48..63)
         val middle = avgRange(16..47)
 
-        if (top < middle * 1.35f || bottom < middle * 1.35f) return false
+        // require a clean starting board: both back ranks populated, middle mostly empty
+        if (top < middle * 1.25f || bottom < middle * 1.25f) return false
 
         var topLum = 0f
         var bottomLum = 0f
@@ -73,11 +77,14 @@ class PieceClassifier(context: Context) {
         for (i in 48..63) bottomLum += data[i].lum
         topLum /= 16f
         bottomLum /= 16f
-        val topIsBlack = topLum < bottomLum
 
-        val backRank = listOf("rook", "knight", "bishop", "queen", "king", "bishop", "knight", "rook")
+        // black pieces are darker -> lower luminance
+        val topIsBlack = topLum < bottomLum
         val topColor = if (topIsBlack) "black" else "white"
         val bottomColor = if (topIsBlack) "white" else "black"
+        learnedWhiteBottom = bottomColor == "white"
+
+        val backRank = listOf("rook", "knight", "bishop", "queen", "king", "bishop", "knight", "rook")
 
         for (f in 0..7) {
             learnedTemplates["${topColor}_${backRank[f]}"] = data[f].sig
