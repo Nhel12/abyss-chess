@@ -10,6 +10,7 @@ object BoardDetector {
     fun detect(screen: Bitmap): Rect {
         val W = screen.width
         val H = screen.height
+        val maxSide = minOf(W, H)
         val smallW = 160
         val scale = smallW.toFloat() / W
         val smallH = (H * scale).toInt().coerceAtLeast(1)
@@ -17,19 +18,18 @@ object BoardDetector {
 
         var bestScore = -1e9f
         var best = Rect(0, 0, smallW, minOf(smallW, smallH))
-        val minSide = (smallW * 0.55f).toInt()
+
+        val minSide = (smallW * 0.50f).toInt()
         val sideStep = 4
         val posStep = 4
-        val leftMargin = smallW / 10
 
         for (side in minSide..smallW step sideStep) {
             val maxTop = smallH - side
             if (maxTop < 0) continue
-            val centerLeft = (smallW - side) / 2
-            val minLeft = (centerLeft - leftMargin).coerceAtLeast(0)
-            val maxLeft = (centerLeft + leftMargin).coerceAtMost(smallW - side)
+            val maxLeft = smallW - side
+            if (maxLeft < 0) continue
             for (top in 0..maxTop step posStep) {
-                for (left in minLeft..maxLeft step posStep) {
+                for (left in 0..maxLeft step posStep) {
                     val score = checkerScore(small, left, top, side)
                     if (score > bestScore) {
                         bestScore = score
@@ -39,19 +39,19 @@ object BoardDetector {
             }
         }
 
-        if (bestScore < 0.18f) {
-            val side = minOf(W, H)
+        if (bestScore < 0.12f) {
+            val side = minOf(maxSide, W)
             val left = (W - side) / 2
-            val top = (H - side) / 3
+            val top = (H - side) / 2
             return Rect(left, top, left + side, top + side)
         }
 
         val inv = 1f / scale
         return Rect(
-            (best.left * inv).toInt(),
-            (best.top * inv).toInt(),
-            (best.right * inv).toInt(),
-            (best.bottom * inv).toInt()
+            (best.left * inv).toInt().coerceIn(0, W),
+            (best.top * inv).toInt().coerceIn(0, H),
+            (best.right * inv).toInt().coerceIn(0, W),
+            (best.bottom * inv).toInt().coerceIn(0, H)
         )
     }
 
@@ -60,6 +60,8 @@ object BoardDetector {
         var minLum = 255f
         var maxLum = 0f
         var sumSign = 0f
+        var inside = 0
+
         for (r in 0 until 8) {
             for (c in 0 until 8) {
                 val cx = (left + (c + 0.5f) * cell).toInt().coerceIn(0, bmp.width - 1)
@@ -79,10 +81,30 @@ object BoardDetector {
                 if (mean > maxLum) maxLum = mean
                 val sign = if ((r + c) % 2 == 0) 1f else -1f
                 sumSign += sign * mean
+                inside++
             }
         }
+
         val contrast = (maxLum - minLum) / 255f
-        val corr = abs(sumSign) / (64f * 255f)
-        return corr * 1.2f + contrast * 0.8f
+        val corr = abs(sumSign) / (inside * 255f)
+
+        // edge check: square should have visible border contrast against surroundings
+        var borderScore = 0f
+        val l = left.coerceAtLeast(0)
+        val t = top.coerceAtLeast(0)
+        val rgt = (left + side - 1).coerceAtMost(bmp.width - 1)
+        val btm = (top + side - 1).coerceAtMost(bmp.height - 1)
+        val borderPts = listOf(
+            l to (t + side / 2), rgt to (t + side / 2),
+            (left + side / 2) to t, (left + side / 2) to btm
+        )
+        for ((x, y) in borderPts) {
+            val p = bmp.getPixel(x.coerceIn(0, bmp.width - 1), y.coerceIn(0, bmp.height - 1))
+            val lum = Color.red(p) * 0.299f + Color.green(p) * 0.587f + Color.blue(p) * 0.114f
+            borderScore += abs(lum - ((minLum + maxLum) / 2f)) / 255f
+        }
+        borderScore /= borderPts.size
+
+        return corr * 1.4f + contrast * 0.6f + borderScore * 0.4f
     }
 }
