@@ -28,8 +28,6 @@ object EngineCoordinator {
     private var lastFen: String? = null
     private var sideToMoveWhite: Boolean = true
     @Volatile var statusText: String = "Idle"
-    @Volatile var lastFenDebug: String = "no FEN yet"
-    @Volatile var lastPieceCount: Int = 0
 
     fun ensureStarted(context: Context): Boolean {
         if (started) return true
@@ -74,40 +72,39 @@ object EngineCoordinator {
 
                 var pieceCount = 0
                 for (ch in placement) if (ch.isLetter()) pieceCount++
-                lastPieceCount = pieceCount
+
+                val statusMsg = "DBG: ${rect.left},${rect.top} ${rect.width()}x${rect.height()} | pieces=$pieceCount"
+                ArrowOverlayService.instance?.setDebug(rect, placement, statusMsg)
 
                 if (autoColor) {
                     val detected = detectUserWhite(placement)
                     if (detected != null) userIsWhite = detected
                 }
 
-                val fen = FenBuilder.build(placement, sideToMoveWhite)
-                lastFenDebug = fen
-
                 if (pieceCount < 8) {
-                    statusText = "Board read: $pieceCount pieces — theme mismatch?"
-                    ArrowOverlayService.instance?.setStatus("No pieces read — theme mismatch?")
+                    statusText = statusMsg
                     ArrowOverlayService.instance?.clearArrow()
                     return@launch
                 }
 
+                val fen = FenBuilder.build(placement, sideToMoveWhite)
                 if (fen == lastFen) return@launch
                 lastFen = fen
 
                 if (!isMyTurn()) {
                     statusText = "Opponent's turn"
-                    ArrowOverlayService.instance?.setStatus("Opponent's turn")
+                    ArrowOverlayService.instance?.setStatus("Opponent's turn | pieces=$pieceCount")
                     ArrowOverlayService.instance?.clearArrow()
                     return@launch
                 }
 
                 statusText = "Thinking..."
-                ArrowOverlayService.instance?.setStatus("Thinking...")
+                ArrowOverlayService.instance?.setStatus("Thinking | pieces=$pieceCount")
                 EloManager.configure(engine, targetElo)
                 val move = pickMoveWithTime(fen)
                 if (move.length < 4) {
                     statusText = "No move"
-                    ArrowOverlayService.instance?.setStatus("No move")
+                    ArrowOverlayService.instance?.setStatus("No move | pieces=$pieceCount")
                     return@launch
                 }
 
@@ -117,7 +114,7 @@ object EngineCoordinator {
                 val fPt: PointF = ArrowOverlayService.squareToScreen(from, rect, flipped)
                 val tPt: PointF = ArrowOverlayService.squareToScreen(to, rect, flipped)
                 ArrowOverlayService.instance?.setArrow(fPt, tPt)
-                val msg = "Your turn — $from → $to"
+                val msg = "Your turn — $from → $to | pieces=$pieceCount"
                 ArrowOverlayService.instance?.setStatus(msg)
                 statusText = msg
             } catch (t: Throwable) {
