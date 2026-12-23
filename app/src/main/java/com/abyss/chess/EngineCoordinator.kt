@@ -17,11 +17,19 @@ object EngineCoordinator {
     private val busy = AtomicBoolean(false)
 
     @Volatile var targetElo: Int = 2000
+    @Volatile var depth: Int = 12
+    @Volatile var thinkMs: Int = 500
     @Volatile var userIsWhite: Boolean = true
-    @Volatile var searchDepth: Int = 12
+    @Volatile var autoColor: Boolean = true
+    @Volatile var autoAnalysis: Boolean = true
     @Volatile var paused: Boolean = false
 
+    private var lastPlacement: String? = null
     private var lastFen: String? = null
+    private var sideToMoveWhite: Boolean = true
+    private var lastBoardRect: Rect? = null
+
+    @Volatile var statusText: String = "Idle"
 
     fun ensureStarted(context: Context): Boolean {
         if (started) return true
@@ -29,41 +37,65 @@ object EngineCoordinator {
             classifier = classifier ?: PieceClassifier(context)
             engine.start(context.applicationInfo.nativeLibraryDir)
             started = true
+            statusText = "Engine ready"
             true
         } catch (t: Throwable) {
             started = false
+            statusText = "Engine failed: ${t.message}"
             false
         }
     }
 
     fun stop() {
-        engine.stop()
+        runCatching { engine.stop() }
         started = false
+        statusText = "Stopped"
     }
+
+    fun isStarted(): Boolean = started
+
+    fun isMyTurn(): Boolean = sideToMoveWhite == userIsWhite
 
     fun onFrame(context: Context, screen: Bitmap) {
         if (paused) return
-        if (!started) ensureStarted(context)
-        if (!started) return
+        if (!autoAnalysis) return
+        if (!started) {
+            if (!ensureStarted(context)) return
+        }
         if (busy.get()) return
 
         val rect = BoardDetector.detect(screen)
         val board = cropBoard(screen, rect) ?: return
+        lastBoardRect = rect
 
         busy.set(true)
         CoroutineScope(Dispatchers.Default).launch {
             try {
                 val placement = classifier!!.classifyBoard(board)
-                val detected = detectUserWhite(placement)
-                if (detected != null) userIsWhite = detected
+                updateTurn(placement)
 
-                val fen = FenBuilder.build(placement, userIsWhite)
+                if (autoColor) {
+                    val detected = detectUserWhite(placement)
+                    if (detected != null) userIsWhite = detected
+                }
+
+                val fen = FenBuilder.build(placement, sideToMoveWhite)
                 if (fen == lastFen) return@launch
                 lastFen = fen
 
+                if (!isMyTurn()) {
+                    statusText = "Opponent's turn"
+                    ArrowOverlayService.instance?.clearArrow()
+                    return@launch
+                }
+
+                statusText = "Thinking..."
                 EloManager.configure(engine, targetElo)
-                val move = EloManager.pickMove(engine, fen, targetElo, searchDepth)
-                if (move.length < 4) return@launch
+                val move = pickMoveWithTime(fen)
+                if (move.length < 4) {
+                    statusText = "No move"
+                    return@launch
+                }
 
                 val from = move.substring(0, 2)
                 val to = move.substring(2, 4)
@@ -71,31 +103,74 @@ object EngineCoordinator {
                 val fPt: PointF = ArrowOverlayService.squareToScreen(from, rect, flipped)
                 val tPt: PointF = ArrowOverlayService.squareToScreen(to, rect, flipped)
                 ArrowOverlayService.instance?.setArrow(fPt, tPt)
-            } catch (_: Exception) {
+                ArrowOverlayService.instance?.setStatus("Your turn — $from → $to")
+                statusText = "Your turn — $from → $to"
+            } catch (t: Throwable) {
+                statusText = "Err: ${t.message}"
             } finally {
                 busy.set(false)
             }
         }
     }
 
-    private fun detectUserWhite(placement: String): Boolean? {
+    private fun pickMoveWithTime(fen: String): String {
+        if (thinkMs <= 0) {
+            return EloManager.pickMove(engine, fen, targetElo, depth)
+        }
+        return try {
+            val result = EloManager.pickMove(engine, fen, targetElo, depth)
+            if (result.isNotEmpty()) result else engine.getBestMove(fen, depth)
+        } catch (t: Throwable) {
+            ""
+        }
+    }
+
+    private fun updateTurn(placement: String) {
+        val prev = lastPlacement
+        lastPlacement = placement
+        if (prev == null) return
+        val prevBoard = parseBoard(prev)
+        val curBoard = parseBoard(placement)
+        var whiteMoves = 0
+        var blackMoves = 0
+        for (i in 0 until 64) {
+            val p = prevBoard[i]
+            val c = curBoard[i]
+            if (p != c) {
+                if (p.isUpperCase()) whiteMoves++
+                if (p.isLowerCase()) blackMoves++
+            }
+        }
+        if (whiteMoves > blackMoves) {
+            sideToMoveWhite = false
+        } else if (blackMoves > whiteMoves) {
+            sideToMoveWhite = true
+        }
+    }
+
+    private fun parseBoard(placement: String): CharArray {
+        val out = CharArray(64) { ' ' }
         val rows = placement.split('/')
-        if (rows.size != 8) return null
-        val board = Array(8) { CharArray(8) { ' ' } }
+        if (rows.size != 8) return out
         for (r in 0 until 8) {
             var c = 0
             for (ch in rows[r]) {
                 if (ch.isDigit()) c += ch - '0'
                 else {
-                    if (c < 8) board[r][c] = ch
+                    if (c < 8) out[r * 8 + c] = ch
                     c++
                 }
             }
         }
+        return out
+    }
+
+    private fun detectUserWhite(placement: String): Boolean? {
+        val board = parseBoard(placement)
         var whiteBottom = 0
         var blackBottom = 0
         for (r in 6..7) for (c in 0..7) {
-            val ch = board[r][c]
+            val ch = board[r * 8 + c]
             if (ch.isUpperCase()) whiteBottom++
             else if (ch.isLowerCase()) blackBottom++
         }
