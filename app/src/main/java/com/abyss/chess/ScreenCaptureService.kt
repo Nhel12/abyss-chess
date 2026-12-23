@@ -53,6 +53,7 @@ class ScreenCaptureService : Service() {
     }
 
     private fun fail(msg: String) {
+        EngineCoordinator.captureActive = false
         EngineCoordinator.statusText = "Capture err: $msg"
         ArrowOverlayService.instance?.setStatus("Capture err: $msg")
     }
@@ -78,9 +79,9 @@ class ScreenCaptureService : Service() {
         val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
         projection = mpm.getMediaProjection(resultCode, data)
 
-        // REQUIRED on Android 14+ before createVirtualDisplay
         projection?.registerCallback(object : MediaProjection.Callback() {
             override fun onStop() {
+                EngineCoordinator.captureActive = false
                 EngineCoordinator.statusText = "Projection stopped"
                 stopSelf()
             }
@@ -109,6 +110,7 @@ class ScreenCaptureService : Service() {
             try {
                 val bitmap = imageToBitmap(image)
                 if (bitmap != null) {
+                    EngineCoordinator.captureActive = true
                     EngineCoordinator.statusText = "Capture frame ${bitmap.width}x${bitmap.height}"
                     captureListener?.invoke(bitmap)
                 }
@@ -119,6 +121,7 @@ class ScreenCaptureService : Service() {
             }
         }, bgHandler)
 
+        EngineCoordinator.captureActive = true
         EngineCoordinator.statusText = "Capture active"
     }
 
@@ -139,6 +142,7 @@ class ScreenCaptureService : Service() {
     }
 
     override fun onDestroy() {
+        EngineCoordinator.captureActive = false
         runCatching { virtualDisplay?.release() }
         runCatching { imageReader?.close() }
         runCatching { bgThread?.quitSafely() }
