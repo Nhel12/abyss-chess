@@ -19,9 +19,9 @@ object EngineCoordinator {
     @Volatile var targetElo: Int = 2000
     @Volatile var userIsWhite: Boolean = true
     @Volatile var searchDepth: Int = 12
+    @Volatile var paused: Boolean = false
 
     private var lastFen: String? = null
-    private var lastMove: String? = null
 
     fun ensureStarted(context: Context): Boolean {
         if (started) return true
@@ -42,16 +42,21 @@ object EngineCoordinator {
     }
 
     fun onFrame(context: Context, screen: Bitmap) {
+        if (paused) return
         if (!started) ensureStarted(context)
         if (!started) return
         if (busy.get()) return
-        val rect = BoardCalibration.load(context) ?: return
+
+        val rect = BoardDetector.detect(screen)
         val board = cropBoard(screen, rect) ?: return
 
         busy.set(true)
         CoroutineScope(Dispatchers.Default).launch {
             try {
                 val placement = classifier!!.classifyBoard(board)
+                val detected = detectUserWhite(placement)
+                if (detected != null) userIsWhite = detected
+
                 val fen = FenBuilder.build(placement, userIsWhite)
                 if (fen == lastFen) return@launch
                 lastFen = fen
@@ -59,14 +64,12 @@ object EngineCoordinator {
                 EloManager.configure(engine, targetElo)
                 val move = EloManager.pickMove(engine, fen, targetElo, searchDepth)
                 if (move.length < 4) return@launch
-                lastMove = move
 
                 val from = move.substring(0, 2)
                 val to = move.substring(2, 4)
                 val flipped = !userIsWhite
                 val fPt: PointF = ArrowOverlayService.squareToScreen(from, rect, flipped)
                 val tPt: PointF = ArrowOverlayService.squareToScreen(to, rect, flipped)
-
                 ArrowOverlayService.instance?.setArrow(fPt, tPt)
             } catch (_: Exception) {
             } finally {
@@ -75,14 +78,36 @@ object EngineCoordinator {
         }
     }
 
+    private fun detectUserWhite(placement: String): Boolean? {
+        val rows = placement.split('/')
+        if (rows.size != 8) return null
+        val board = Array(8) { CharArray(8) { ' ' } }
+        for (r in 0 until 8) {
+            var c = 0
+            for (ch in rows[r]) {
+                if (ch.isDigit()) c += ch - '0'
+                else {
+                    if (c < 8) board[r][c] = ch
+                    c++
+                }
+            }
+        }
+        var whiteBottom = 0
+        var blackBottom = 0
+        for (r in 6..7) for (c in 0..7) {
+            val ch = board[r][c]
+            if (ch.isUpperCase()) whiteBottom++
+            else if (ch.isLowerCase()) blackBottom++
+        }
+        if (whiteBottom == blackBottom) return null
+        return whiteBottom > blackBottom
+    }
+
     private fun cropBoard(screen: Bitmap, rect: Rect): Bitmap? {
-        val w = rect.width()
-        val h = rect.height()
-        if (w <= 0 || h <= 0) return null
-        val side = minOf(w, h)
-        val left = rect.left.coerceAtLeast(0)
-        val top = rect.top.coerceAtLeast(0)
-        if (left + side > screen.width || top + side > screen.height) return null
+        val side = minOf(rect.width(), rect.height()).coerceAtMost(minOf(screen.width, screen.height))
+        if (side <= 0) return null
+        val left = rect.left.coerceIn(0, screen.width - side)
+        val top = rect.top.coerceIn(0, screen.height - side)
         return Bitmap.createBitmap(screen, left, top, side, side)
     }
 }
