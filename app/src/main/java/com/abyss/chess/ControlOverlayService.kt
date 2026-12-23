@@ -7,7 +7,9 @@ import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -30,12 +32,21 @@ class ControlOverlayService : Service() {
     private var statusText: TextView? = null
     private var startBtn: Button? = null
 
+    private val handler = Handler(Looper.getMainLooper())
+    private val statusUpdater = object : Runnable {
+        override fun run() {
+            statusText?.text = "Status: ${EngineCoordinator.statusText}"
+            handler.postDelayed(this, 1000)
+        }
+    }
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
         wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         addPanelSafe()
+        handler.post(statusUpdater)
     }
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
@@ -49,9 +60,7 @@ class ControlOverlayService : Service() {
     }
 
     private fun buildRoot() {
-        root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-        }
+        root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         expandedView = buildExpanded()
         collapsedView = buildCollapsed()
         collapsedView!!.visibility = View.GONE
@@ -106,9 +115,7 @@ class ControlOverlayService : Service() {
         header.addView(title)
         header.addView(minBtn)
 
-        val dragTouch = View.OnTouchListener { _, event ->
-            handleDrag(event)
-        }
+        val dragTouch = View.OnTouchListener { _, event -> handleDrag(event) }
         header.setOnTouchListener(dragTouch)
         title.setOnTouchListener(dragTouch)
 
@@ -159,9 +166,7 @@ class ControlOverlayService : Service() {
             })
         }
 
-        val row = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-        }
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
 
         startBtn = Button(this).apply {
             text = if (EngineCoordinator.isStarted()) "Stop Engine" else "Start Engine"
@@ -218,9 +223,7 @@ class ControlOverlayService : Service() {
             }
             setOnClickListener { expand() }
             setOnTouchListener { v, e ->
-                if (e.action == MotionEvent.ACTION_UP) {
-                    v.performClick()
-                }
+                if (e.action == MotionEvent.ACTION_UP) v.performClick()
                 handleDrag(e)
             }
         }
@@ -264,6 +267,7 @@ class ControlOverlayService : Service() {
     }
 
     override fun onDestroy() {
+        handler.removeCallbacks(statusUpdater)
         root?.let { runCatching { wm.removeView(it) } }
         root = null
         super.onDestroy()
