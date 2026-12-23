@@ -50,7 +50,7 @@ class ScreenCaptureService : Service() {
         ensureNotificationChannel()
         val notification: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("abyss-chess")
-            .setContentText("Screen capture active")
+            .setContentText("Screen capture active — open chess.com")
             .setSmallIcon(android.R.drawable.ic_menu_view)
             .build()
 
@@ -89,9 +89,7 @@ class ScreenCaptureService : Service() {
             try {
                 val plane = image.planes[0]
                 val buffer = plane.buffer
-                val bitmap = Bitmap.createBitmap(
-                    image.width, image.height, Bitmap.Config.ARGB_8888
-                )
+                val bitmap = Bitmap.createBitmap(image.width, image.height, Bitmap.Config.ARGB_8888)
                 bitmap.copyPixelsFromBuffer(buffer)
                 captureListener?.invoke(bitmap)
             } finally {
@@ -112,7 +110,7 @@ class ScreenCaptureService : Service() {
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (nm.getNotificationChannel(CHANNEL_ID) == null) {
             nm.createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, "abyss-chess", NotificationManager.IMPORTANCE_LOW)
+                NotificationChannel(CHANNEL_ID, "abyss-chess capture", NotificationManager.IMPORTANCE_LOW)
             )
         }
     }
