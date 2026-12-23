@@ -31,13 +31,24 @@ class ControlOverlayService : Service() {
     private var statusText: TextView? = null
     private var startBtn: Button? = null
 
+    private var wasCaptureActive = false
+    private var autoCollapsedOnce = false
+
     private val handler = Handler(Looper.getMainLooper())
     private val statusUpdater = object : Runnable {
         override fun run() {
             val capture = if (EngineCoordinator.captureActive) "ON" else "OFF"
-            statusText?.text = "Status: ${EngineCoordinator.statusText}\nCapture: $capture"
+            val learned = if (EngineCoordinator.isLearned()) "yes" else "no"
+            statusText?.text = "Status: ${EngineCoordinator.statusText}\nCapture: $capture | Learned: $learned"
             startBtn?.text = if (EngineCoordinator.isStarted()) "Stop Engine" else "Start Engine"
-            handler.postDelayed(this, 1000)
+
+            if (EngineCoordinator.captureActive && !wasCaptureActive && !autoCollapsedOnce) {
+                autoCollapsedOnce = true
+                minimize()
+            }
+            wasCaptureActive = EngineCoordinator.captureActive
+
+            handler.postDelayed(this, 700)
         }
     }
 
@@ -79,7 +90,7 @@ class ControlOverlayService : Service() {
         ).apply {
             gravity = Gravity.TOP or Gravity.START
             x = dp(12)
-            y = dp(80)
+            y = dp(40)
         }
     }
 
@@ -121,7 +132,7 @@ class ControlOverlayService : Service() {
         title.setOnTouchListener(dragTouch)
 
         statusText = TextView(this).apply {
-            text = "Status: Idle\nCapture: OFF"
+            text = "Status: Idle\nCapture: OFF | Learned: no"
             setTextColor(Color.parseColor("#AAAAAA"))
             textSize = 11f
             setPadding(0, dp(2), 0, dp(4))
@@ -189,12 +200,9 @@ class ControlOverlayService : Service() {
             }
         }
 
-        val pauseBtn = Button(this).apply {
-            text = "Pause"
-            setOnClickListener {
-                EngineCoordinator.paused = !EngineCoordinator.paused
-                text = if (EngineCoordinator.paused) "Resume" else "Pause"
-            }
+        val resetBtn = Button(this).apply {
+            text = "Reset"
+            setOnClickListener { EngineCoordinator.resetLearning() }
         }
 
         val hideBtn = Button(this).apply {
@@ -203,7 +211,7 @@ class ControlOverlayService : Service() {
         }
 
         row.addView(startBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        row.addView(pauseBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(resetBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         row.addView(hideBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
 
         panel.addView(header)
@@ -263,17 +271,20 @@ class ControlOverlayService : Service() {
     private fun minimize() {
         expandedView?.visibility = View.GONE
         collapsedView?.visibility = View.VISIBLE
+        EngineCoordinator.panelExpanded = false
     }
 
     private fun expand() {
         expandedView?.visibility = View.VISIBLE
         collapsedView?.visibility = View.GONE
+        EngineCoordinator.panelExpanded = true
     }
 
     override fun onDestroy() {
         handler.removeCallbacks(statusUpdater)
         root?.let { runCatching { wm.removeView(it) } }
         root = null
+        EngineCoordinator.panelExpanded = false
         super.onDestroy()
     }
 }
