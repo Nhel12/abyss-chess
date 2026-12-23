@@ -106,35 +106,22 @@ class MainActivity : AppCompatActivity() {
         btnStartEngine.setOnClickListener {
             if (EngineCoordinator.ensureStarted(this)) {
                 statusLabel.text = "Engine ready"
-                Toast.makeText(this, "Engine started", Toast.LENGTH_SHORT).show()
+                if (!EngineCoordinator.captureActive) {
+                    requestCapture()
+                } else {
+                    startOverlays()
+                }
             } else {
                 statusLabel.text = "Engine failed — check libstockfish.so"
             }
         }
 
-        btnStartCapture.setOnClickListener {
-            if (!Settings.canDrawOverlays(this)) {
-                Toast.makeText(this, "Allow 'Draw over other apps' first", Toast.LENGTH_LONG).show()
-                startActivity(
-                    Intent(
-                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                        Uri.parse("package:$packageName")
-                    )
-                )
-                return@setOnClickListener
-            }
-            requestNotificationPermission()
-            val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-            projectionLauncher.launch(mpm.createScreenCaptureIntent())
-        }
+        btnStartCapture.setOnClickListener { requestCapture() }
 
         btnOverlay.setOnClickListener {
             if (!Settings.canDrawOverlays(this)) {
                 startActivity(
-                    Intent(
-                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                        Uri.parse("package:$packageName")
-                    )
+                    Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
                 )
                 return@setOnClickListener
             }
@@ -146,6 +133,7 @@ class MainActivity : AppCompatActivity() {
             stopService(Intent(this, ScreenCaptureService::class.java))
             stopService(Intent(this, ArrowOverlayService::class.java))
             stopService(Intent(this, ControlOverlayService::class.java))
+            EngineCoordinator.captureActive = false
             EngineCoordinator.stop()
             statusLabel.text = "Stopped"
         }
@@ -159,8 +147,32 @@ class MainActivity : AppCompatActivity() {
         if (EngineCoordinator.ensureStarted(this)) {
             statusLabel.text = "Engine ready"
         } else {
-            statusLabel.text = "Engine not loaded yet — tap START ENGINE"
+            statusLabel.text = "Engine not loaded yet"
         }
+
+        if (intent?.getBooleanExtra("auto_capture", false) == true) {
+            requestCapture()
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.getBooleanExtra("auto_capture", false)) {
+            requestCapture()
+        }
+    }
+
+    private fun requestCapture() {
+        if (!Settings.canDrawOverlays(this)) {
+            Toast.makeText(this, "Allow 'Draw over other apps' first", Toast.LENGTH_LONG).show()
+            startActivity(
+                Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
+            )
+            return
+        }
+        requestNotificationPermission()
+        val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+        projectionLauncher.launch(mpm.createScreenCaptureIntent())
     }
 
     override fun onResume() {
