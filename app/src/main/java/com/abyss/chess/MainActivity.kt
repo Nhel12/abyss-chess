@@ -11,6 +11,7 @@ import android.os.Bundle
 import android.provider.Settings
 import android.widget.Button
 import android.widget.SeekBar
+import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -19,8 +20,14 @@ import androidx.appcompat.app.AppCompatActivity
 class MainActivity : AppCompatActivity() {
 
     private lateinit var eloSlider: SeekBar
+    private lateinit var depthSlider: SeekBar
+    private lateinit var timeSlider: SeekBar
     private lateinit var eloLabel: TextView
+    private lateinit var depthLabel: TextView
+    private lateinit var timeLabel: TextView
     private lateinit var statusLabel: TextView
+    private lateinit var autoAnalysis: Switch
+    private lateinit var autoColor: Switch
 
     private val projectionLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -35,12 +42,10 @@ class MainActivity : AppCompatActivity() {
             } else {
                 startService(svc)
             }
-            startService(Intent(this, ArrowOverlayService::class.java))
-            startService(Intent(this, ControlOverlayService::class.java))
-            statusLabel.text = "Running — open chess.com"
-            Toast.makeText(this, "Cheat started", Toast.LENGTH_SHORT).show()
+            startOverlays()
+            statusLabel.text = "Capture started — open chess.com"
         } else {
-            statusLabel.text = "Capture permission denied"
+            statusLabel.text = "Capture denied"
         }
     }
 
@@ -49,27 +54,65 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_main)
 
         eloSlider = findViewById(R.id.eloSlider)
+        depthSlider = findViewById(R.id.depthSlider)
+        timeSlider = findViewById(R.id.timeSlider)
         eloLabel = findViewById(R.id.eloLabel)
+        depthLabel = findViewById(R.id.depthLabel)
+        timeLabel = findViewById(R.id.timeLabel)
         statusLabel = findViewById(R.id.statusLabel)
-        val btnStart: Button = findViewById(R.id.btnStart)
-        val btnStop: Button = findViewById(R.id.btnStop)
-        val btnTest: Button = findViewById(R.id.btnTest)
+        autoAnalysis = findViewById(R.id.autoAnalysisSwitch)
+        autoColor = findViewById(R.id.autoColorSwitch)
 
-        eloSlider.max = 3000 - 100
-        eloSlider.progress = (EngineCoordinator.targetElo - 100).coerceAtLeast(0)
+        val btnStartEngine: Button = findViewById(R.id.btnStartEngine)
+        val btnStartCapture: Button = findViewById(R.id.btnStartCapture)
+        val btnOverlay: Button = findViewById(R.id.btnOverlay)
+        val btnStop: Button = findViewById(R.id.btnStop)
+
+        eloSlider.max = 2900
+        eloSlider.progress = (EngineCoordinator.targetElo - 100).coerceIn(0, 2900)
         updateEloLabel(EngineCoordinator.targetElo)
 
-        eloSlider.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
-                val elo = progress + 100
-                EngineCoordinator.targetElo = elo
-                updateEloLabel(elo)
-            }
-            override fun onStartTrackingTouch(sb: SeekBar?) {}
-            override fun onStopTrackingTouch(sb: SeekBar?) {}
+        depthSlider.max = 18
+        depthSlider.progress = (EngineCoordinator.depth - 2).coerceIn(0, 18)
+        updateDepthLabel(EngineCoordinator.depth)
+
+        timeSlider.max = 2900
+        timeSlider.progress = (EngineCoordinator.thinkMs - 100).coerceIn(0, 2900)
+        updateTimeLabel(EngineCoordinator.thinkMs)
+
+        eloSlider.setOnSeekBarChangeListener(simpleSeek { p ->
+            val elo = p + 100
+            EngineCoordinator.targetElo = elo
+            updateEloLabel(elo)
         })
 
-        btnStart.setOnClickListener {
+        depthSlider.setOnSeekBarChangeListener(simpleSeek { p ->
+            val d = p + 2
+            EngineCoordinator.depth = d
+            updateDepthLabel(d)
+        })
+
+        timeSlider.setOnSeekBarChangeListener(simpleSeek { p ->
+            val ms = p + 100
+            EngineCoordinator.thinkMs = ms
+            updateTimeLabel(ms)
+        })
+
+        autoAnalysis.isChecked = EngineCoordinator.autoAnalysis
+        autoColor.isChecked = EngineCoordinator.autoColor
+        autoAnalysis.setOnCheckedChangeListener { _, checked -> EngineCoordinator.autoAnalysis = checked }
+        autoColor.setOnCheckedChangeListener { _, checked -> EngineCoordinator.autoColor = checked }
+
+        btnStartEngine.setOnClickListener {
+            if (EngineCoordinator.ensureStarted(this)) {
+                statusLabel.text = "Engine ready"
+                Toast.makeText(this, "Engine started", Toast.LENGTH_SHORT).show()
+            } else {
+                statusLabel.text = "Engine failed — check libstockfish.so"
+            }
+        }
+
+        btnStartCapture.setOnClickListener {
             if (!Settings.canDrawOverlays(this)) {
                 Toast.makeText(this, "Allow 'Draw over other apps' first", Toast.LENGTH_LONG).show()
                 startActivity(
@@ -80,13 +123,23 @@ class MainActivity : AppCompatActivity() {
                 )
                 return@setOnClickListener
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-            ) {
-                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1001)
-            }
+            requestNotificationPermission()
             val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
             projectionLauncher.launch(mpm.createScreenCaptureIntent())
+        }
+
+        btnOverlay.setOnClickListener {
+            if (!Settings.canDrawOverlays(this)) {
+                startActivity(
+                    Intent(
+                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        Uri.parse("package:$packageName")
+                    )
+                )
+                return@setOnClickListener
+            }
+            startOverlays()
+            Toast.makeText(this, "Floating panel shown", Toast.LENGTH_SHORT).show()
         }
 
         btnStop.setOnClickListener {
@@ -97,24 +150,44 @@ class MainActivity : AppCompatActivity() {
             statusLabel.text = "Stopped"
         }
 
-        btnTest.setOnClickListener {
-            if (EngineCoordinator.ensureStarted(this)) {
-                statusLabel.text = "Engine ready"
-            } else {
-                statusLabel.text = "Engine failed — check libstockfish.so"
-            }
-        }
-
         ScreenCaptureService.captureListener = { bmp ->
             EngineCoordinator.onFrame(this, bmp)
         }
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        requestNotificationPermission()
+
+        if (EngineCoordinator.ensureStarted(this)) {
+            statusLabel.text = "Engine ready"
+        } else {
+            statusLabel.text = "Engine not loaded yet — tap START ENGINE"
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        statusLabel.text = EngineCoordinator.statusText
+    }
+
+    private fun startOverlays() {
+        try { startService(Intent(this, ArrowOverlayService::class.java)) } catch (_: Exception) {}
+        try { startService(Intent(this, ControlOverlayService::class.java)) } catch (_: Exception) {}
+    }
+
+    private fun requestNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1001)
         }
     }
 
-    private fun updateEloLabel(elo: Int) {
-        eloLabel.text = "Cheat strength: $elo ELO"
+    private fun simpleSeek(onChange: (Int) -> Unit) = object : SeekBar.OnSeekBarChangeListener {
+        override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) = onChange(progress)
+        override fun onStartTrackingTouch(sb: SeekBar?) {}
+        override fun onStopTrackingTouch(sb: SeekBar?) {}
     }
+
+    private fun updateEloLabel(elo: Int) { eloLabel.text = "Engine strength: $elo ELO" }
+    private fun updateDepthLabel(d: Int) { depthLabel.text = "Search depth: $d" }
+    private fun updateTimeLabel(ms: Int) { timeLabel.text = "Thinking time: $ms ms" }
 }
