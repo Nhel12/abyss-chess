@@ -8,6 +8,8 @@
 
     <application
         android:allowBackup="false"
+        android:icon="@drawable/ic_launcher"
+        android:roundIcon="@drawable/ic_launcher"
         android:label="abyss-chess"
         android:theme="@style/Theme.Material3.DayNight.NoActionBar">
 
@@ -27,6 +29,10 @@
 
         <service
             android:name=".ArrowOverlayService"
+            android:exported="false" />
+
+        <service
+            android:name=".ControlOverlayService"
             android:exported="false" />
     </application>
 </manifest>
