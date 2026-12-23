@@ -24,6 +24,7 @@ object EngineCoordinator {
     @Volatile var autoAnalysis: Boolean = true
     @Volatile var paused: Boolean = false
     @Volatile var captureActive: Boolean = false
+    @Volatile var panelExpanded: Boolean = true
 
     private var lastPlacement: String? = null
     private var lastFen: String? = null
@@ -51,14 +52,23 @@ object EngineCoordinator {
         runCatching { engine.stop() }
         started = false
         cachedRect = null
+        classifier?.reset()
         statusText = "Stopped"
+    }
+
+    fun resetLearning() {
+        classifier?.reset()
+        lastFen = null
+        lastPlacement = null
     }
 
     fun isStarted(): Boolean = started
     fun isMyTurn(): Boolean = sideToMoveWhite == userIsWhite
+    fun isLearned(): Boolean = classifier?.isLearned() == true
 
     fun onFrame(context: Context, screen: Bitmap) {
         if (paused) return
+        if (panelExpanded) return
         if (!autoAnalysis) return
         if (!started) {
             if (!ensureStarted(context)) return
@@ -76,10 +86,11 @@ object EngineCoordinator {
                 if (!cls.isLearned()) {
                     val ok = cls.learnFromBoard(board)
                     if (!ok) {
-                        statusText = "Start a new game from move 1 to learn pieces"
+                        statusText = "Collapse panel + start a new game from move 1"
                         ArrowOverlayService.instance?.clearArrow()
                         return@launch
                     }
+                    statusText = "Learned"
                 }
 
                 val raw = cls.classifyBoard(board)
@@ -93,8 +104,8 @@ object EngineCoordinator {
                     if (detected != null) userIsWhite = detected
                 }
 
-                if (pieceCount < 8) {
-                    statusText = "Board read $pieceCount pieces — keep panel off board"
+                if (pieceCount < 12) {
+                    statusText = "Read $pieceCount pieces — panel off board?"
                     ArrowOverlayService.instance?.clearArrow()
                     return@launch
                 }
@@ -114,7 +125,7 @@ object EngineCoordinator {
                 EloManager.configure(engine, targetElo)
                 val move = pickMoveWithTime(fen)
                 if (move.length < 4) {
-                    statusText = "No move"
+                    statusText = "No move | pieces=$pieceCount"
                     return@launch
                 }
 
