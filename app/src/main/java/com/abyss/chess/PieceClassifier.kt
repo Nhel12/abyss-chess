@@ -4,11 +4,13 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
+import kotlin.math.abs
 import kotlin.math.sqrt
 
 class PieceClassifier(context: Context) {
 
-    private val assetTemplates: List<Template> = loadAssetTemplates(context)
+    private val appContext = context.applicationContext
+    private val assetTemplates: List<Template> = loadAssetTemplates(appContext)
     private val learnedTemplates = mutableMapOf<String, FloatArray>()
     private var emptyLightSig: FloatArray? = null
     private var emptyDarkSig: FloatArray? = null
@@ -17,8 +19,9 @@ class PieceClassifier(context: Context) {
     companion object {
         private const val SIZE = 32
         private const val EMPTY_SIM_THRESHOLD = 0.70f
-        private const val PIECE_MATCH_THRESHOLD = 0.30f
+        private const val PIECE_MATCH_THRESHOLD = 0.45f
         private const val ASSET_THRESHOLD = 0.55f
+        private const val CALIBRATION_ASSET = "calibration_board.png"
     }
 
     private data class Template(val name: String, val sig: FloatArray)
@@ -53,46 +56,27 @@ class PieceClassifier(context: Context) {
         return out
     }
 
-    fun learnFromBoard(board: Bitmap): Boolean {
+    fun loadCalibration(context: Context): Boolean {
         if (learnedReady) return true
+        return try {
+            context.assets.open(CALIBRATION_ASSET).use { stream ->
+                val bmp = BitmapFactory.decodeStream(stream)
+                learnFromCalibration(bmp)
+            }
+        } catch (t: Throwable) {
+            false
+        }
+    }
+
+    private fun learnFromCalibration(board: Bitmap): Boolean {
         if (board.width < 64 || board.height < 64) return false
 
-        val cells = extractCells(board)
+        val side = minOf(board.width, board.height)
+        val square = if (board.width == side && board.height == side) board
+        else Bitmap.createScaledBitmap(board, side, side, true)
+
+        val cells = extractCells(square)
         val data = Array(64) { analyzeCell(cells[it]) }
-
-        val lightList = mutableListOf<FloatArray>()
-        val darkList = mutableListOf<FloatArray>()
-        for (r in 2..5) for (c in 0..7) {
-            val idx = r * 8 + c
-            if ((r + c) % 2 == 0) lightList.add(data[idx].sig) else darkList.add(data[idx].sig)
-        }
-        if (lightList.size < 8 || darkList.size < 8) return false
-
-        val lightAvg = average(lightList)
-        val darkAvg = average(darkList)
-
-        var midMatch = 0
-        for (r in 2..5) for (c in 0..7) {
-            val idx = r * 8 + c
-            val e = if ((r + c) % 2 == 0) lightAvg else darkAvg
-            if (ncc(data[idx].sig, e) > 0.60f) midMatch++
-        }
-
-        var edgeMatch = 0
-        for (i in 0..15) {
-            val r = i / 8
-            val c = i % 8
-            val e = if ((r + c) % 2 == 0) lightAvg else darkAvg
-            if (ncc(data[i].sig, e) > 0.60f) edgeMatch++
-        }
-        for (i in 48..63) {
-            val r = i / 8
-            val c = i % 8
-            val e = if ((r + c) % 2 == 0) lightAvg else darkAvg
-            if (ncc(data[i].sig, e) > 0.60f) edgeMatch++
-        }
-
-        if (midMatch < 22 || edgeMatch > 10) return false
 
         var topLum = 0f
         var botLum = 0f
@@ -100,6 +84,9 @@ class PieceClassifier(context: Context) {
         for (i in 48..63) botLum += data[i].lum
         topLum /= 16f
         botLum /= 16f
+
+        if (abs(topLum - botLum) < 0.05f) return false
+
         val topIsBlack = topLum < botLum
         val topColor = if (topIsBlack) "black" else "white"
         val botColor = if (topIsBlack) "white" else "black"
@@ -113,23 +100,24 @@ class PieceClassifier(context: Context) {
             learnedTemplates["${botColor}_pawn"] = data[48 + f].sig
             learnedTemplates["${botColor}_${backRank[f]}"] = data[56 + f].sig
         }
-        emptyLightSig = lightAvg
-        emptyDarkSig = darkAvg
 
-        var count = 0
-        for (r in 0 until 8) for (c in 0 until 8) {
+        val lightList = mutableListOf<FloatArray>()
+        val darkList = mutableListOf<FloatArray>()
+        for (r in 2..5) for (c in 0..7) {
             val idx = r * 8 + c
-            if (classifyFromData(data[idx], r, c) != ' ') count++
+            if ((r + c) % 2 == 0) lightList.add(data[idx].sig) else darkList.add(data[idx].sig)
         }
-        if (count < 26) {
-            learnedTemplates.clear()
-            emptyLightSig = null
-            emptyDarkSig = null
-            return false
-        }
+        if (lightList.isEmpty() || darkList.isEmpty()) return false
+
+        emptyLightSig = average(lightList)
+        emptyDarkSig = average(darkList)
 
         learnedReady = true
         return true
+    }
+
+    fun learnFromBoard(board: Bitmap): Boolean {
+        return loadCalibration(appContext)
     }
 
     fun classifyBoard(boardBitmap: Bitmap): String {
