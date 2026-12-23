@@ -22,13 +22,13 @@ import androidx.core.app.NotificationCompat
 
 class ScreenCaptureService : Service() {
 
-    private lateinit var projection: MediaProjection
+    private var projection: MediaProjection? = null
     private var virtualDisplay: VirtualDisplay? = null
     private var imageReader: ImageReader? = null
     private var bgThread: HandlerThread? = null
     private var bgHandler: Handler? = null
     private var lastCapture: Long = 0
-    private val minIntervalMs = 200L
+    private val minIntervalMs = 250L
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -41,9 +41,9 @@ class ScreenCaptureService : Service() {
             intent?.getParcelableExtra("data")
         }
         if (resultCode != -1 && data != null) {
-            startForegroundCapture(resultCode, data)
+            runCatching { startForegroundCapture(resultCode, data) }
         }
-        return START_STICKY
+        return START_NOT_STICKY
     }
 
     private fun startForegroundCapture(resultCode: Int, data: Intent) {
@@ -52,6 +52,7 @@ class ScreenCaptureService : Service() {
             .setContentTitle("abyss-chess")
             .setContentText("Screen capture active — open chess.com")
             .setSmallIcon(android.R.drawable.ic_menu_view)
+            .setOngoing(true)
             .build()
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -71,7 +72,7 @@ class ScreenCaptureService : Service() {
             metrics.widthPixels, metrics.heightPixels, PixelFormat.RGBA_8888, 2
         )
 
-        virtualDisplay = projection.createVirtualDisplay(
+        virtualDisplay = projection?.createVirtualDisplay(
             "abyss-capture",
             metrics.widthPixels, metrics.heightPixels, metrics.densityDpi,
             DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
@@ -81,28 +82,45 @@ class ScreenCaptureService : Service() {
         imageReader!!.setOnImageAvailableListener({ reader ->
             val now = System.currentTimeMillis()
             if (now - lastCapture < minIntervalMs) {
-                reader.acquireLatestImage()?.close()
+                runCatching { reader.acquireLatestImage()?.close() }
                 return@setOnImageAvailableListener
             }
             lastCapture = now
             val image = reader.acquireLatestImage() ?: return@setOnImageAvailableListener
             try {
-                val plane = image.planes[0]
-                val buffer = plane.buffer
-                val bitmap = Bitmap.createBitmap(image.width, image.height, Bitmap.Config.ARGB_8888)
-                bitmap.copyPixelsFromBuffer(buffer)
-                captureListener?.invoke(bitmap)
+                val bitmap = imageToBitmap(image)
+                if (bitmap != null) captureListener?.invoke(bitmap)
+            } catch (_: Throwable) {
             } finally {
-                image.close()
+                runCatching { image.close() }
             }
         }, bgHandler)
     }
 
+    private fun imageToBitmap(image: android.media.Image): Bitmap? {
+        val plane = image.planes[0]
+        val buffer = plane.buffer
+        val pixelStride = plane.pixelStride
+        val rowStride = plane.rowStride
+        val rowPadding = rowStride - pixelStride * image.width
+
+        val bmpWidth = image.width + rowPadding / pixelStride
+        val bmp = Bitmap.createBitmap(bmpWidth, image.height, Bitmap.Config.ARGB_8888)
+        buffer.rewind()
+        bmp.copyPixelsFromBuffer(buffer)
+
+        return if (rowPadding == 0) bmp
+        else Bitmap.createBitmap(bmp, 0, 0, image.width, image.height)
+    }
+
     override fun onDestroy() {
-        virtualDisplay?.release()
-        imageReader?.close()
-        bgThread?.quitSafely()
-        try { projection.stop() } catch (_: Exception) {}
+        runCatching { virtualDisplay?.release() }
+        runCatching { imageReader?.close() }
+        runCatching { bgThread?.quitSafely() }
+        runCatching { projection?.stop() }
+        virtualDisplay = null
+        imageReader = null
+        projection = null
         super.onDestroy()
     }
 
