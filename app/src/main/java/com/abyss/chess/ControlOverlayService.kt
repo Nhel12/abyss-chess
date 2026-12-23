@@ -26,7 +26,6 @@ class ControlOverlayService : Service() {
     private var expandedView: LinearLayout? = null
     private var collapsedView: View? = null
     private var params: WindowManager.LayoutParams? = null
-    private var isExpanded = true
     private var eloLabel: TextView? = null
     private var depthLabel: TextView? = null
     private var statusText: TextView? = null
@@ -35,7 +34,9 @@ class ControlOverlayService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     private val statusUpdater = object : Runnable {
         override fun run() {
-            statusText?.text = "Status: ${EngineCoordinator.statusText}"
+            val capture = if (EngineCoordinator.captureActive) "ON" else "OFF"
+            statusText?.text = "Status: ${EngineCoordinator.statusText}\nCapture: $capture"
+            startBtn?.text = if (EngineCoordinator.isStarted()) "Stop Engine" else "Start Engine"
             handler.postDelayed(this, 1000)
         }
     }
@@ -120,7 +121,7 @@ class ControlOverlayService : Service() {
         title.setOnTouchListener(dragTouch)
 
         statusText = TextView(this).apply {
-            text = "Status: Idle"
+            text = "Status: Idle\nCapture: OFF"
             setTextColor(Color.parseColor("#AAAAAA"))
             textSize = 11f
             setPadding(0, dp(2), 0, dp(4))
@@ -177,6 +178,12 @@ class ControlOverlayService : Service() {
                 } else {
                     if (EngineCoordinator.ensureStarted(this@ControlOverlayService)) {
                         text = "Stop Engine"
+                        if (!EngineCoordinator.captureActive) {
+                            val i = Intent(this@ControlOverlayService, MainActivity::class.java)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                .putExtra("auto_capture", true)
+                            startActivity(i)
+                        }
                     }
                 }
             }
@@ -210,7 +217,7 @@ class ControlOverlayService : Service() {
     }
 
     private fun buildCollapsed(): View {
-        val bubble = TextView(this).apply {
+        return TextView(this).apply {
             text = "♞"
             textSize = 22f
             setTextColor(Color.parseColor("#7CFF7C"))
@@ -227,8 +234,12 @@ class ControlOverlayService : Service() {
                 handleDrag(e)
             }
         }
-        return bubble
     }
+
+    private var dragStartX = 0
+    private var dragStartY = 0
+    private var touchX = 0
+    private var touchY = 0
 
     private fun handleDrag(event: MotionEvent): Boolean {
         when (event.action) {
@@ -249,19 +260,12 @@ class ControlOverlayService : Service() {
         return false
     }
 
-    private var dragStartX = 0
-    private var dragStartY = 0
-    private var touchX = 0
-    private var touchY = 0
-
     private fun minimize() {
-        isExpanded = false
         expandedView?.visibility = View.GONE
         collapsedView?.visibility = View.VISIBLE
     }
 
     private fun expand() {
-        isExpanded = true
         expandedView?.visibility = View.VISIBLE
         collapsedView?.visibility = View.GONE
     }
