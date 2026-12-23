@@ -75,6 +75,13 @@ class ArrowOverlayService : Service() {
         }
     }
 
+    fun setDebug(rect: Rect, placement: String, status: String) {
+        mainHandler.post {
+            arrowView?.setDebug(rect, placement, status)
+            arrowView?.invalidate()
+        }
+    }
+
     fun clearArrow() {
         mainHandler.post {
             arrowView?.clear()
@@ -86,6 +93,10 @@ class ArrowOverlayService : Service() {
         private var from: PointF? = null
         private var to: PointF? = null
         private var status: String = ""
+
+        private var debugRect: Rect? = null
+        private var debugGrid: Array<CharArray>? = null
+        private var debugFen: String = ""
 
         private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.argb(80, 0, 180, 255)
@@ -101,14 +112,40 @@ class ArrowOverlayService : Service() {
             strokeCap = Paint.Cap.ROUND
         }
 
-        private val statusPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(230, 124, 255, 124)
-            textSize = 38f
+        private val debugRectPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(255, 255, 80, 80)
+            strokeWidth = 6f
+            style = Paint.Style.STROKE
+        }
+
+        private val cellPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(255, 255, 255, 0)
+            textSize = 60f
             isFakeBoldText = true
         }
 
+        private val cellOutlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(255, 0, 0, 0)
+            textSize = 60f
+            isFakeBoldText = true
+            style = Paint.Style.STROKE
+            strokeWidth = 4f
+        }
+
+        private val statusPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(255, 124, 255, 124)
+            textSize = 32f
+            isFakeBoldText = true
+        }
+
+        private val fenPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(255, 255, 255, 0)
+            textSize = 22f
+            typeface = android.graphics.Typeface.MONOSPACE
+        }
+
         private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(180, 10, 20, 30)
+            color = Color.argb(200, 0, 0, 0)
         }
 
         fun setArrow(f: PointF, t: PointF) {
@@ -120,14 +157,66 @@ class ArrowOverlayService : Service() {
             status = text
         }
 
+        fun setDebug(rect: Rect, placement: String, statusMsg: String) {
+            debugRect = rect
+            debugFen = placement
+            debugGrid = parsePlacement(placement)
+            status = statusMsg
+        }
+
         fun clear() {
             from = null
             to = null
         }
 
+        private fun parsePlacement(placement: String): Array<CharArray> {
+            val grid = Array(8) { CharArray(8) { ' ' } }
+            val rows = placement.split('/')
+            if (rows.size != 8) return grid
+            for (r in 0 until 8) {
+                var c = 0
+                for (ch in rows[r]) {
+                    if (ch.isDigit()) c += ch - '0'
+                    else {
+                        if (c < 8) grid[r][c] = ch
+                        c++
+                    }
+                }
+            }
+            return grid
+        }
+
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
 
+            // debug board rect
+            val dr = debugRect
+            if (dr != null) {
+                canvas.drawRect(dr.left.toFloat(), dr.top.toFloat(), dr.right.toFloat(), dr.bottom.toFloat(), debugRectPaint)
+            }
+
+            // debug piece letters on each square
+            val grid = debugGrid
+            if (dr != null && grid != null) {
+                val sqSize = dr.width() / 8f
+                cellPaint.textSize = sqSize * 0.55f
+                cellOutlinePaint.textSize = sqSize * 0.55f
+                for (r in 0 until 8) {
+                    for (c in 0 until 8) {
+                        val ch = grid[r][c]
+                        if (ch == ' ') continue
+                        val cx = dr.left + c * sqSize + sqSize / 2f
+                        val cy = dr.top + r * sqSize + sqSize / 2f
+                        val tw = cellPaint.measureText(ch.toString())
+                        val tx = cx - tw / 2f
+                        val ty = cy + sqSize * 0.18f
+                        canvas.drawText(ch.toString(), tx, ty, cellOutlinePaint)
+                        canvas.drawText(ch.toString(), tx, ty, cellPaint)
+                    }
+                }
+            }
+
+            // arrow
             val f = from
             val t = to
             if (f != null && t != null) {
@@ -146,13 +235,29 @@ class ArrowOverlayService : Service() {
                 canvas.drawLine(t.x, t.y, p2.x, p2.y, paint)
             }
 
+            // status + FEN bar at top
+            val pad = 16f
+            val lineH = 30f
+            var y = 30f
             if (status.isNotEmpty()) {
-                val pad = 18f
                 val w = statusPaint.measureText(status)
-                val x = 24f
-                val y = 24f
-                canvas.drawRect(x - pad, y - pad, x + w + pad, y + 38f + pad, bgPaint)
-                canvas.drawText(status, x, y + 34f, statusPaint)
+                canvas.drawRect(12f, y - 26f, 24f + w, y + 10f, bgPaint)
+                canvas.drawText(status, 18f, y, statusPaint)
+                y += lineH + 6f
+            }
+            if (debugFen.isNotEmpty()) {
+                // wrap the FEN if long
+                val maxChars = 40
+                var i = 0
+                while (i < debugFen.length) {
+                    val end = minOf(i + maxChars, debugFen.length)
+                    val part = debugFen.substring(i, end)
+                    val w = fenPaint.measureText(part)
+                    canvas.drawRect(12f, y - 22f, 24f + w, y + 8f, bgPaint)
+                    canvas.drawText(part, 18f, y, fenPaint)
+                    y += 26f
+                    i = end
+                }
             }
         }
     }
