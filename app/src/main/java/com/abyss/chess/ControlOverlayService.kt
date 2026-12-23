@@ -1,119 +1,62 @@
 package com.abyss.chess
 
-import android.Manifest
-import android.app.NotificationChannel
-import android.app.NotificationManager
 import android.app.Service
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
-import android.os.Build
 import android.os.IBinder
 import android.view.Gravity
 import android.view.MotionEvent
+import android.view.View
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.TextView
-import androidx.core.app.NotificationCompat
 
 class ControlOverlayService : Service() {
 
     private lateinit var wm: WindowManager
-    private var panel: LinearLayout? = null
+    private var root: LinearLayout? = null
+    private var expandedView: LinearLayout? = null
+    private var collapsedView: View? = null
     private var params: WindowManager.LayoutParams? = null
+    private var isExpanded = true
     private var eloLabel: TextView? = null
-    private var pauseBtn: Button? = null
+    private var depthLabel: TextView? = null
+    private var statusText: TextView? = null
+    private var startBtn: Button? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
         wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
-        addPanel()
-        postNotification()
+        addPanelSafe()
     }
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
-    private fun addPanel() {
-        val root = LinearLayout(this).apply {
+    private fun addPanelSafe() {
+        try {
+            buildRoot()
+            wm.addView(root, params)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun buildRoot() {
+        root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(12), dp(10), dp(12), dp(10))
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor("#DD101820"))
-                cornerRadius = dp(14).toFloat()
-                setStroke(dp(1), Color.parseColor("#5500FFAA"))
-            }
         }
-
-        val title = TextView(this).apply {
-            text = "abyss-chess"
-            setTextColor(Color.WHITE)
-            textSize = 16f
-            setTypeface(typeface, Typeface.BOLD)
-            setPadding(0, 0, 0, dp(6))
-        }
-
-        eloLabel = TextView(this).apply {
-            text = "Strength: ${EngineCoordinator.targetElo} ELO"
-            setTextColor(Color.parseColor("#7CFF7C"))
-            textSize = 13f
-        }
-
-        val seek = SeekBar(this).apply {
-            max = 2900
-            progress = (EngineCoordinator.targetElo - 100).coerceIn(0, 2900)
-            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
-                    val elo = p + 100
-                    EngineCoordinator.targetElo = elo
-                    eloLabel?.text = "Strength: $elo ELO"
-                }
-                override fun onStartTrackingTouch(sb: SeekBar?) {}
-                override fun onStopTrackingTouch(sb: SeekBar?) {}
-            })
-        }
-
-        pauseBtn = Button(this).apply {
-            text = if (EngineCoordinator.paused) "Resume" else "Pause"
-            setOnClickListener {
-                EngineCoordinator.paused = !EngineCoordinator.paused
-                text = if (EngineCoordinator.paused) "Resume" else "Pause"
-            }
-        }
-
-        val captureBtn = Button(this).apply {
-            text = "Capture"
-            setOnClickListener {
-                startActivity(
-                    Intent(this@ControlOverlayService, MainActivity::class.java)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                )
-            }
-        }
-
-        val hideBtn = Button(this).apply {
-            text = "Hide"
-            setOnClickListener { stopSelf() }
-        }
-
-        val row = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            addView(pauseBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            addView(captureBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            addView(hideBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        }
-
-        root.addView(title)
-        root.addView(eloLabel)
-        root.addView(seek)
-        root.addView(row)
+        expandedView = buildExpanded()
+        collapsedView = buildCollapsed()
+        collapsedView!!.visibility = View.GONE
+        root!!.addView(expandedView)
+        root!!.addView(collapsedView)
 
         params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -128,54 +71,201 @@ class ControlOverlayService : Service() {
             x = dp(12)
             y = dp(80)
         }
+    }
 
-        var initialX = 0
-        var initialY = 0
-        var touchX = 0
-        var touchY = 0
-        title.setOnTouchListener { _, event ->
-            when (event.action) {
-                MotionEvent.ACTION_DOWN -> {
-                    initialX = params!!.x
-                    initialY = params!!.y
-                    touchX = event.rawX.toInt()
-                    touchY = event.rawY.toInt()
-                    true
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    params!!.x = initialX + (event.rawX.toInt() - touchX)
-                    params!!.y = initialY + (event.rawY.toInt() - touchY)
-                    wm.updateViewLayout(panel, params)
-                    true
-                }
-                else -> true
+    private fun buildExpanded(): LinearLayout {
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#E6101820"))
+                cornerRadius = dp(14).toFloat()
+                setStroke(dp(1), Color.parseColor("#6600FFAA"))
             }
         }
 
-        wm.addView(root, params)
-        panel = root
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+
+        val title = TextView(this).apply {
+            text = "abyss-chess"
+            setTextColor(Color.WHITE)
+            textSize = 15f
+            setTypeface(typeface, Typeface.BOLD)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+
+        val minBtn = Button(this).apply {
+            text = "–"
+            textSize = 14f
+            setOnClickListener { minimize() }
+        }
+
+        header.addView(title)
+        header.addView(minBtn)
+
+        val dragTouch = View.OnTouchListener { _, event ->
+            handleDrag(event)
+        }
+        header.setOnTouchListener(dragTouch)
+        title.setOnTouchListener(dragTouch)
+
+        statusText = TextView(this).apply {
+            text = "Status: Idle"
+            setTextColor(Color.parseColor("#AAAAAA"))
+            textSize = 11f
+            setPadding(0, dp(2), 0, dp(4))
+        }
+
+        eloLabel = TextView(this).apply {
+            text = "Strength: ${EngineCoordinator.targetElo} ELO"
+            setTextColor(Color.parseColor("#7CFF7C"))
+            textSize = 12f
+        }
+
+        val eloSlider = SeekBar(this).apply {
+            max = 2900
+            progress = (EngineCoordinator.targetElo - 100).coerceIn(0, 2900)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                    val elo = p + 100
+                    EngineCoordinator.targetElo = elo
+                    eloLabel?.text = "Strength: $elo ELO"
+                }
+                override fun onStartTrackingTouch(sb: SeekBar?) {}
+                override fun onStopTrackingTouch(sb: SeekBar?) {}
+            })
+        }
+
+        depthLabel = TextView(this).apply {
+            text = "Depth: ${EngineCoordinator.depth}"
+            setTextColor(Color.parseColor("#7CFF7C"))
+            textSize = 12f
+        }
+
+        val depthSlider = SeekBar(this).apply {
+            max = 18
+            progress = (EngineCoordinator.depth - 2).coerceIn(0, 18)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                    val d = p + 2
+                    EngineCoordinator.depth = d
+                    depthLabel?.text = "Depth: $d"
+                }
+                override fun onStartTrackingTouch(sb: SeekBar?) {}
+                override fun onStopTrackingTouch(sb: SeekBar?) {}
+            })
+        }
+
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+
+        startBtn = Button(this).apply {
+            text = if (EngineCoordinator.isStarted()) "Stop Engine" else "Start Engine"
+            setOnClickListener {
+                if (EngineCoordinator.isStarted()) {
+                    EngineCoordinator.stop()
+                    text = "Start Engine"
+                } else {
+                    if (EngineCoordinator.ensureStarted(this@ControlOverlayService)) {
+                        text = "Stop Engine"
+                    }
+                }
+            }
+        }
+
+        val pauseBtn = Button(this).apply {
+            text = "Pause"
+            setOnClickListener {
+                EngineCoordinator.paused = !EngineCoordinator.paused
+                text = if (EngineCoordinator.paused) "Resume" else "Pause"
+            }
+        }
+
+        val hideBtn = Button(this).apply {
+            text = "Hide"
+            setOnClickListener { stopSelf() }
+        }
+
+        row.addView(startBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(pauseBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(hideBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+
+        panel.addView(header)
+        panel.addView(statusText)
+        panel.addView(eloLabel)
+        panel.addView(eloSlider)
+        panel.addView(depthLabel)
+        panel.addView(depthSlider)
+        panel.addView(row)
+        return panel
+    }
+
+    private fun buildCollapsed(): View {
+        val bubble = TextView(this).apply {
+            text = "♞"
+            textSize = 22f
+            setTextColor(Color.parseColor("#7CFF7C"))
+            setGravity(Gravity.CENTER)
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#E6101820"))
+                cornerRadius = dp(28).toFloat()
+                setStroke(dp(1), Color.parseColor("#8800FFAA"))
+            }
+            setOnClickListener { expand() }
+            setOnTouchListener { v, e ->
+                if (e.action == MotionEvent.ACTION_UP) {
+                    v.performClick()
+                }
+                handleDrag(e)
+            }
+        }
+        return bubble
+    }
+
+    private fun handleDrag(event: MotionEvent): Boolean {
+        when (event.action) {
+            MotionEvent.ACTION_DOWN -> {
+                dragStartX = params!!.x
+                dragStartY = params!!.y
+                touchX = event.rawX.toInt()
+                touchY = event.rawY.toInt()
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                params!!.x = dragStartX + (event.rawX.toInt() - touchX)
+                params!!.y = dragStartY + (event.rawY.toInt() - touchY)
+                runCatching { wm.updateViewLayout(root, params) }
+                return true
+            }
+        }
+        return false
+    }
+
+    private var dragStartX = 0
+    private var dragStartY = 0
+    private var touchX = 0
+    private var touchY = 0
+
+    private fun minimize() {
+        isExpanded = false
+        expandedView?.visibility = View.GONE
+        collapsedView?.visibility = View.VISIBLE
+    }
+
+    private fun expand() {
+        isExpanded = true
+        expandedView?.visibility = View.VISIBLE
+        collapsedView?.visibility = View.GONE
     }
 
     override fun onDestroy() {
-        panel?.let { runCatching { wm.removeView(it) } }
-        panel = null
+        root?.let { runCatching { wm.removeView(it) } }
+        root = null
         super.onDestroy()
-    }
-
-    private fun postNotification() {
-        if (Build.VERSION.SDK_INT >= 33 &&
-            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) return
-        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        val ch = "abyss_control"
-        if (nm.getNotificationChannel(ch) == null) {
-            nm.createNotificationChannel(NotificationChannel(ch, "abyss-chess controls", NotificationManager.IMPORTANCE_LOW))
-        }
-        val n = NotificationCompat.Builder(this, ch)
-            .setContentTitle("abyss-chess")
-            .setContentText("Floating control panel active")
-            .setSmallIcon(android.R.drawable.ic_menu_edit)
-            .build()
-        nm.notify(1003, n)
     }
 }
