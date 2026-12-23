@@ -27,9 +27,9 @@ object EngineCoordinator {
     private var lastPlacement: String? = null
     private var lastFen: String? = null
     private var sideToMoveWhite: Boolean = true
-    private var lastBoardRect: Rect? = null
-
     @Volatile var statusText: String = "Idle"
+    @Volatile var lastFenDebug: String = "no FEN yet"
+    @Volatile var lastPieceCount: Int = 0
 
     fun ensureStarted(context: Context): Boolean {
         if (started) return true
@@ -53,7 +53,6 @@ object EngineCoordinator {
     }
 
     fun isStarted(): Boolean = started
-
     fun isMyTurn(): Boolean = sideToMoveWhite == userIsWhite
 
     fun onFrame(context: Context, screen: Bitmap) {
@@ -66,7 +65,6 @@ object EngineCoordinator {
 
         val rect = BoardDetector.detect(screen)
         val board = cropBoard(screen, rect) ?: return
-        lastBoardRect = rect
 
         busy.set(true)
         CoroutineScope(Dispatchers.Default).launch {
@@ -74,26 +72,42 @@ object EngineCoordinator {
                 val placement = classifier!!.classifyBoard(board)
                 updateTurn(placement)
 
+                var pieceCount = 0
+                for (ch in placement) if (ch.isLetter()) pieceCount++
+                lastPieceCount = pieceCount
+
                 if (autoColor) {
                     val detected = detectUserWhite(placement)
                     if (detected != null) userIsWhite = detected
                 }
 
                 val fen = FenBuilder.build(placement, sideToMoveWhite)
+                lastFenDebug = fen
+
+                if (pieceCount < 8) {
+                    statusText = "Board read: $pieceCount pieces — theme mismatch?"
+                    ArrowOverlayService.instance?.setStatus("No pieces read — theme mismatch?")
+                    ArrowOverlayService.instance?.clearArrow()
+                    return@launch
+                }
+
                 if (fen == lastFen) return@launch
                 lastFen = fen
 
                 if (!isMyTurn()) {
                     statusText = "Opponent's turn"
+                    ArrowOverlayService.instance?.setStatus("Opponent's turn")
                     ArrowOverlayService.instance?.clearArrow()
                     return@launch
                 }
 
                 statusText = "Thinking..."
+                ArrowOverlayService.instance?.setStatus("Thinking...")
                 EloManager.configure(engine, targetElo)
                 val move = pickMoveWithTime(fen)
                 if (move.length < 4) {
                     statusText = "No move"
+                    ArrowOverlayService.instance?.setStatus("No move")
                     return@launch
                 }
 
@@ -103,8 +117,9 @@ object EngineCoordinator {
                 val fPt: PointF = ArrowOverlayService.squareToScreen(from, rect, flipped)
                 val tPt: PointF = ArrowOverlayService.squareToScreen(to, rect, flipped)
                 ArrowOverlayService.instance?.setArrow(fPt, tPt)
-                ArrowOverlayService.instance?.setStatus("Your turn — $from → $to")
-                statusText = "Your turn — $from → $to"
+                val msg = "Your turn — $from → $to"
+                ArrowOverlayService.instance?.setStatus(msg)
+                statusText = msg
             } catch (t: Throwable) {
                 statusText = "Err: ${t.message}"
             } finally {
