@@ -23,6 +23,7 @@ object EngineCoordinator {
     @Volatile var autoColor: Boolean = true
     @Volatile var autoAnalysis: Boolean = true
     @Volatile var paused: Boolean = false
+    @Volatile var captureActive: Boolean = false
 
     private var lastPlacement: String? = null
     private var lastFen: String? = null
@@ -67,44 +68,58 @@ object EngineCoordinator {
         busy.set(true)
         CoroutineScope(Dispatchers.Default).launch {
             try {
-                val placement = classifier!!.classifyBoard(board)
-                updateTurn(placement)
+                val cls = classifier ?: return@launch
+                if (!cls.isLearned()) {
+                    cls.learnFromBoard(board)
+                }
+
+                val raw = cls.classifyBoard(board)
+                updateTurn(raw)
 
                 var pieceCount = 0
-                for (ch in placement) if (ch.isLetter()) pieceCount++
+                for (ch in raw) if (ch.isLetter()) pieceCount++
 
-                val statusMsg = "DBG: ${rect.left},${rect.top} ${rect.width()}x${rect.height()} | pieces=$pieceCount"
-                ArrowOverlayService.instance?.setDebug(rect, placement, statusMsg)
+                val learned = cls.isLearned()
+                val debug = "DBG ${rect.left},${rect.top} ${rect.width()}x${rect.height()} | pieces=$pieceCount | learned=$learned"
+                ArrowOverlayService.instance?.setDebug(rect, raw, debug)
+                statusText = debug
 
                 if (autoColor) {
-                    val detected = detectUserWhite(placement)
+                    val detected = detectUserWhite(raw)
                     if (detected != null) userIsWhite = detected
                 }
 
-                if (pieceCount < 8) {
-                    statusText = statusMsg
+                if (!learned) {
+                    ArrowOverlayService.instance?.setStatus("Start from beginning — learning pieces")
                     ArrowOverlayService.instance?.clearArrow()
                     return@launch
                 }
 
-                val fen = FenBuilder.build(placement, sideToMoveWhite)
+                if (pieceCount < 4) {
+                    ArrowOverlayService.instance?.setStatus("No pieces read — keep panel off board")
+                    ArrowOverlayService.instance?.clearArrow()
+                    return@launch
+                }
+
+                val fenPlacement = if (userIsWhite) raw else rotate180(raw)
+                val fen = FenBuilder.build(fenPlacement, sideToMoveWhite)
                 if (fen == lastFen) return@launch
                 lastFen = fen
 
                 if (!isMyTurn()) {
-                    statusText = "Opponent's turn"
+                    statusText = "Opponent's turn | pieces=$pieceCount"
                     ArrowOverlayService.instance?.setStatus("Opponent's turn | pieces=$pieceCount")
                     ArrowOverlayService.instance?.clearArrow()
                     return@launch
                 }
 
-                statusText = "Thinking..."
-                ArrowOverlayService.instance?.setStatus("Thinking | pieces=$pieceCount")
+                statusText = "Thinking... | pieces=$pieceCount"
+                ArrowOverlayService.instance?.setStatus("Thinking... | pieces=$pieceCount")
                 EloManager.configure(engine, targetElo)
                 val move = pickMoveWithTime(fen)
                 if (move.length < 4) {
                     statusText = "No move"
-                    ArrowOverlayService.instance?.setStatus("No move | pieces=$pieceCount")
+                    ArrowOverlayService.instance?.setStatus("No move")
                     return@launch
                 }
 
@@ -114,6 +129,7 @@ object EngineCoordinator {
                 val fPt: PointF = ArrowOverlayService.squareToScreen(from, rect, flipped)
                 val tPt: PointF = ArrowOverlayService.squareToScreen(to, rect, flipped)
                 ArrowOverlayService.instance?.setArrow(fPt, tPt)
+
                 val msg = "Your turn — $from → $to | pieces=$pieceCount"
                 ArrowOverlayService.instance?.setStatus(msg)
                 statusText = msg
@@ -126,13 +142,11 @@ object EngineCoordinator {
     }
 
     private fun pickMoveWithTime(fen: String): String {
-        if (thinkMs <= 0) {
-            return EloManager.pickMove(engine, fen, targetElo, depth)
-        }
+        if (thinkMs <= 0) return EloManager.pickMove(engine, fen, targetElo, depth)
         return try {
             val result = EloManager.pickMove(engine, fen, targetElo, depth)
             if (result.isNotEmpty()) result else engine.getBestMove(fen, depth)
-        } catch (t: Throwable) {
+        } catch (_: Throwable) {
             ""
         }
     }
@@ -141,10 +155,12 @@ object EngineCoordinator {
         val prev = lastPlacement
         lastPlacement = placement
         if (prev == null) return
+
         val prevBoard = parseBoard(prev)
         val curBoard = parseBoard(placement)
         var whiteMoves = 0
         var blackMoves = 0
+
         for (i in 0 until 64) {
             val p = prevBoard[i]
             val c = curBoard[i]
@@ -153,11 +169,8 @@ object EngineCoordinator {
                 if (p.isLowerCase()) blackMoves++
             }
         }
-        if (whiteMoves > blackMoves) {
-            sideToMoveWhite = false
-        } else if (blackMoves > whiteMoves) {
-            sideToMoveWhite = true
-        }
+        if (whiteMoves > blackMoves) sideToMoveWhite = false
+        else if (blackMoves > whiteMoves) sideToMoveWhite = true
     }
 
     private fun parseBoard(placement: String): CharArray {
@@ -188,6 +201,42 @@ object EngineCoordinator {
         }
         if (whiteBottom == blackBottom) return null
         return whiteBottom > blackBottom
+    }
+
+    private fun rotate180(placement: String): String {
+        val rows = placement.split('/')
+        if (rows.size != 8) return placement
+
+        val grid = Array(8) { CharArray(8) { ' ' } }
+        for (r in 0 until 8) {
+            var c = 0
+            for (ch in rows[r]) {
+                if (ch.isDigit()) c += ch - '0'
+                else {
+                    if (c < 8) grid[r][c] = ch
+                    c++
+                }
+            }
+        }
+
+        val sb = StringBuilder()
+        for (r in 7 downTo 0) {
+            var empty = 0
+            for (c in 7 downTo 0) {
+                val ch = grid[r][c]
+                if (ch == ' ') empty++
+                else {
+                    if (empty > 0) {
+                        sb.append(empty)
+                        empty = 0
+                    }
+                    sb.append(ch)
+                }
+            }
+            if (empty > 0) sb.append(empty)
+            if (r > 0) sb.append('/')
+        }
+        return sb.toString()
     }
 
     private fun cropBoard(screen: Bitmap, rect: Rect): Bitmap? {
