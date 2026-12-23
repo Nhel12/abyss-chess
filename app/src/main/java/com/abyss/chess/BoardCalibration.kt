@@ -10,92 +10,86 @@ object BoardDetector {
     fun detect(screen: Bitmap): Rect {
         val W = screen.width
         val H = screen.height
+        val side = minOf(W, H)
 
-        if (W <= H) {
-            val full = scanVertical(screen, side = W)
-            if (full != null) return full
+        if (side == W) {
+            val top = scanVertical(screen, side)
+            if (top >= 0) return Rect(0, top, side, top + side)
         } else {
-            val full = scanHorizontal(screen, side = H)
-            if (full != null) return full
+            val left = scanHorizontal(screen, side)
+            if (left >= 0) return Rect(left, 0, left + side, side)
         }
-
         return fallback(screen)
     }
 
-    private fun scanVertical(screen: Bitmap, side: Int): Rect? {
-        val W = screen.width
+    private fun scanVertical(screen: Bitmap, side: Int): Int {
         val H = screen.height
         val maxTop = H - side
-        if (maxTop < 0 || side <= 0) return null
+        if (maxTop < 0 || side <= 0) return -1
 
         var bestTop = -1
         var bestScore = -1f
         val step = 6
-        var top = 0
-        while (top <= maxTop) {
-            val s = checkerScore(screen, 0, top, side)
+        var t = 0
+        while (t <= maxTop) {
+            val s = checkerScore(screen, 0, t, side)
             if (s > bestScore) {
                 bestScore = s
-                bestTop = top
+                bestTop = t
             }
-            top += step
+            t += step
         }
 
-        if (bestScore < 0.38f) return null
+        if (bestScore < 0.35f) return -1
 
         var bt = bestTop
         var bs = bestScore
-        var t = (bestTop - step).coerceAtLeast(0)
+        var tt = (bestTop - step).coerceAtLeast(0)
         val end = (bestTop + step).coerceAtMost(maxTop)
-        while (t <= end) {
-            val s = checkerScore(screen, 0, t, side)
+        while (tt <= end) {
+            val s = checkerScore(screen, 0, tt, side)
             if (s > bs) {
                 bs = s
-                bt = t
+                bt = tt
             }
-            t++
+            tt++
         }
-
-        if (bs < 0.38f) return null
-        return Rect(0, bt, side, bt + side)
+        return if (bs < 0.35f) -1 else bt
     }
 
-    private fun scanHorizontal(screen: Bitmap, side: Int): Rect? {
+    private fun scanHorizontal(screen: Bitmap, side: Int): Int {
         val W = screen.width
-        val H = screen.height
         val maxLeft = W - side
-        if (maxLeft < 0 || side <= 0) return null
+        if (maxLeft < 0 || side <= 0) return -1
 
         var bestLeft = -1
         var bestScore = -1f
         val step = 6
-        var left = 0
-        while (left <= maxLeft) {
-            val s = checkerScore(screen, left, 0, side)
+        var l = 0
+        while (l <= maxLeft) {
+            val s = checkerScore(screen, l, 0, side)
             if (s > bestScore) {
                 bestScore = s
-                bestLeft = left
+                bestLeft = l
             }
-            left += step
+            l += step
         }
 
-        if (bestScore < 0.38f) return null
+        if (bestScore < 0.35f) return -1
 
         var bl = bestLeft
         var bs = bestScore
-        var l = (bestLeft - step).coerceAtLeast(0)
+        var ll = (bestLeft - step).coerceAtLeast(0)
         val end = (bestLeft + step).coerceAtMost(maxLeft)
-        while (l <= end) {
-            val s = checkerScore(screen, l, 0, side)
+        while (ll <= end) {
+            val s = checkerScore(screen, ll, 0, side)
             if (s > bs) {
                 bs = s
-                bl = l
+                bl = ll
             }
-            l++
+            ll++
         }
-
-        if (bs < 0.38f) return null
-        return Rect(bl, 0, bl + side, side)
+        return if (bs < 0.35f) -1 else bl
     }
 
     private fun fallback(screen: Bitmap): Rect {
