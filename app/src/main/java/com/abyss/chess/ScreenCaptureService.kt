@@ -1,5 +1,6 @@
 package com.abyss.chess
 
+import android.app.Activity
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -33,21 +34,44 @@ class ScreenCaptureService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val resultCode = intent?.getIntExtra("result_code", -1) ?: -1
+        ensureNotificationChannel()
+
         val data: Intent? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             intent?.getParcelableExtra("data", Intent::class.java)
         } else {
             @Suppress("DEPRECATION")
             intent?.getParcelableExtra("data")
         }
-        if (resultCode != -1 && data != null) {
+        val resultCode = intent?.getIntExtra("result_code", Activity.RESULT_CANCELED)
+            ?: Activity.RESULT_CANCELED
+
+        val notification: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
+            .setContentTitle("abyss-chess")
+            .setContentText("Screen capture active")
+            .setSmallIcon(android.R.drawable.ic_menu_view)
+            .setOngoing(true)
+            .build()
+
+        if (data != null) {
             try {
-                startForegroundCapture(resultCode, data)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    startForeground(
+                        NOTIF_ID,
+                        notification,
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+                    )
+                } else {
+                    startForeground(NOTIF_ID, notification)
+                }
+                startCapture(resultCode, data)
             } catch (t: Throwable) {
                 fail("start: ${t.message}")
             }
         } else {
+            // Always call startForeground first so Android doesn't kill the service
+            startForeground(NOTIF_ID, notification)
             fail("no result data")
+            stopSelf()
         }
         return START_NOT_STICKY
     }
@@ -58,21 +82,7 @@ class ScreenCaptureService : Service() {
         ArrowOverlayService.instance?.setStatus("Capture err: $msg")
     }
 
-    private fun startForegroundCapture(resultCode: Int, data: Intent) {
-        ensureNotificationChannel()
-        val notification: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("abyss-chess")
-            .setContentText("Screen capture active — open chess.com")
-            .setSmallIcon(android.R.drawable.ic_menu_view)
-            .setOngoing(true)
-            .build()
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(NOTIF_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
-        } else {
-            startForeground(NOTIF_ID, notification)
-        }
-
+    private fun startCapture(resultCode: Int, data: Intent) {
         bgThread = HandlerThread("capture-bg").also { it.start() }
         bgHandler = Handler(bgThread!!.looper)
 
