@@ -30,42 +30,23 @@
         android:layout_height="wrap_content"
         android:paddingBottom="16dp"/>
 
-    <LinearLayout
+    <Button
+        android:id="@+id/btnStart"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:paddingBottom="12dp">
-        <Button
-            android:id="@+id/btnWhite"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:text="I'm white"/>
-        <Button
-            android:id="@+id/btnBlack"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:text="I'm black"/>
-    </LinearLayout>
+        android:text="START CHEAT"/>
 
     <Button
-        android:id="@+id/btnCapture"
+        android:id="@+id/btnStop"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="Start screen capture"/>
+        android:text="STOP"/>
 
     <Button
-        android:id="@+id/btnOverlay"
+        android:id="@+id/btnTest"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="Enable overlay arrow"/>
-
-    <Button
-        android:id="@+id/btnAnalyze"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:text="Analyze next frame"/>
+        android:text="TEST ENGINE"/>
 
     <TextView
         android:id="@+id/statusLabel"
