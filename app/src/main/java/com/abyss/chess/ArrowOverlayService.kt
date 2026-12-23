@@ -1,18 +1,26 @@
 package com.abyss.chess
 
+import android.Manifest
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.PointF
 import android.graphics.Rect
+import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
+import androidx.core.app.NotificationCompat
 import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -23,6 +31,7 @@ class ArrowOverlayService : Service() {
     private lateinit var wm: WindowManager
     private lateinit var arrowView: ArrowView
     private var added = false
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -44,48 +53,74 @@ class ArrowOverlayService : Service() {
         }
         wm.addView(arrowView, params)
         added = true
+        postNotification()
     }
 
     override fun onDestroy() {
-        if (added) { wm.removeView(arrowView); added = false }
+        if (added) {
+            wm.removeView(arrowView)
+            added = false
+        }
         super.onDestroy()
     }
 
     fun setArrow(from: PointF, to: PointF) {
-        arrowView.setArrow(from, to)
-        arrowView.invalidate()
+        mainHandler.post {
+            arrowView.setArrow(from, to)
+            arrowView.invalidate()
+        }
     }
 
     fun clearArrow() {
-        arrowView.clear()
-        arrowView.invalidate()
+        mainHandler.post {
+            arrowView.clear()
+            arrowView.invalidate()
+        }
     }
 
     class ArrowView(context: Context) : View(context) {
         private var from: PointF? = null
         private var to: PointF? = null
 
-        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(190, 0, 220, 0)
-            strokeWidth = 14f
+        private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(90, 0, 180, 255)
+            strokeWidth = 30f
             style = Paint.Style.STROKE
             strokeCap = Paint.Cap.ROUND
         }
 
-        fun setArrow(f: PointF, t: PointF) { from = f; to = t }
-        fun clear() { from = null; to = null }
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(245, 0, 255, 140)
+            strokeWidth = 16f
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+        }
+
+        fun setArrow(f: PointF, t: PointF) {
+            from = f
+            to = t
+        }
+
+        fun clear() {
+            from = null
+            to = null
+        }
 
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
             val f = from ?: return
             val t = to ?: return
+            canvas.drawLine(f.x, f.y, t.x, t.y, glowPaint)
             canvas.drawLine(f.x, f.y, t.x, t.y, paint)
+
             val angle = atan2((t.y - f.y).toDouble(), (t.x - f.x).toDouble())
-            val arrowLen = 40f
-            val a1 = angle + PI * 0.85
-            val a2 = angle - PI * 0.85
+            val arrowLen = 56f
+            val a1 = angle + PI * 0.82
+            val a2 = angle - PI * 0.82
             val p1 = PointF(t.x + (arrowLen * cos(a1)).toFloat(), t.y + (arrowLen * sin(a1)).toFloat())
             val p2 = PointF(t.x + (arrowLen * cos(a2)).toFloat(), t.y + (arrowLen * sin(a2)).toFloat())
+            canvas.drawLine(t.x, t.y, p1.x, p1.y, glowPaint)
+            canvas.drawLine(t.x, t.y, p2.x, p2.y, glowPaint)
             canvas.drawLine(t.x, t.y, p1.x, p1.y, paint)
             canvas.drawLine(t.x, t.y, p2.x, p2.y, paint)
         }
@@ -111,5 +146,22 @@ class ArrowOverlayService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         instance = this
         return START_STICKY
+    }
+
+    private fun postNotification() {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) return
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val ch = "abyss_overlay"
+        if (nm.getNotificationChannel(ch) == null) {
+            nm.createNotificationChannel(NotificationChannel(ch, "abyss-chess overlay", NotificationManager.IMPORTANCE_LOW))
+        }
+        val n = NotificationCompat.Builder(this, ch)
+            .setContentTitle("abyss-chess")
+            .setContentText("Overlay arrow active")
+            .setSmallIcon(android.R.drawable.ic_menu_view)
+            .build()
+        nm.notify(1002, n)
     }
 }
