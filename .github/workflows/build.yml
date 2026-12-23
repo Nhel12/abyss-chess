@@ -18,7 +18,6 @@ jobs:
           API="https://api.github.com/repos/official-stockfish/Stockfish/releases/latest"
           URL=$(curl -sL "$API" | grep -oE '"browser_download_url": *"[^"]*android[^"]*arm64[^"]*"' | head -1 | sed -E 's/.*"([^"]+)".*/\1/')
           if [ -z "$URL" ]; then
-            echo "No arm64 android asset found in latest release; falling back"
             URL="https://github.com/official-stockfish/Stockfish/releases/download/sf_17/stockfish-android-arm64-universal.tar.gz"
           fi
           echo "Downloading: $URL"
@@ -30,7 +29,6 @@ jobs:
           else
             SF=/tmp/sf.tgz
           fi
-          echo "Found binary: $SF"
           cp "$SF" app/src/main/jniLibs/arm64-v8a/libstockfish.so
           chmod +x app/src/main/jniLibs/arm64-v8a/libstockfish.so
           ls -la app/src/main/jniLibs/arm64-v8a/
@@ -41,13 +39,14 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v3
         with:
           gradle-version: '8.9'
+
+      - name: Accept Android licenses
+        run: |
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
 
       - name: Build APK
         run: gradle assembleDebug
