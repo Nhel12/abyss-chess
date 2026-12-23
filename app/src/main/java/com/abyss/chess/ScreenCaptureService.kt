@@ -41,9 +41,20 @@ class ScreenCaptureService : Service() {
             intent?.getParcelableExtra("data")
         }
         if (resultCode != -1 && data != null) {
-            runCatching { startForegroundCapture(resultCode, data) }
+            try {
+                startForegroundCapture(resultCode, data)
+            } catch (t: Throwable) {
+                fail("start: ${t.message}")
+            }
+        } else {
+            fail("no result data")
         }
         return START_NOT_STICKY
+    }
+
+    private fun fail(msg: String) {
+        EngineCoordinator.statusText = "Capture err: $msg"
+        ArrowOverlayService.instance?.setStatus("Capture err: $msg")
     }
 
     private fun startForegroundCapture(resultCode: Int, data: Intent) {
@@ -61,11 +72,19 @@ class ScreenCaptureService : Service() {
             startForeground(NOTIF_ID, notification)
         }
 
+        bgThread = HandlerThread("capture-bg").also { it.start() }
+        bgHandler = Handler(bgThread!!.looper)
+
         val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
         projection = mpm.getMediaProjection(resultCode, data)
 
-        bgThread = HandlerThread("capture-bg").also { it.start() }
-        bgHandler = Handler(bgThread!!.looper)
+        // REQUIRED on Android 14+ before createVirtualDisplay
+        projection?.registerCallback(object : MediaProjection.Callback() {
+            override fun onStop() {
+                EngineCoordinator.statusText = "Projection stopped"
+                stopSelf()
+            }
+        }, bgHandler)
 
         val metrics = resources.displayMetrics
         imageReader = ImageReader.newInstance(
@@ -89,12 +108,18 @@ class ScreenCaptureService : Service() {
             val image = reader.acquireLatestImage() ?: return@setOnImageAvailableListener
             try {
                 val bitmap = imageToBitmap(image)
-                if (bitmap != null) captureListener?.invoke(bitmap)
-            } catch (_: Throwable) {
+                if (bitmap != null) {
+                    EngineCoordinator.statusText = "Capture frame ${bitmap.width}x${bitmap.height}"
+                    captureListener?.invoke(bitmap)
+                }
+            } catch (t: Throwable) {
+                fail("frame: ${t.message}")
             } finally {
                 runCatching { image.close() }
             }
         }, bgHandler)
+
+        EngineCoordinator.statusText = "Capture active"
     }
 
     private fun imageToBitmap(image: android.media.Image): Bitmap? {
