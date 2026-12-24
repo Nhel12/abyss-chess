@@ -33,6 +33,9 @@ class ControlOverlayService : Service() {
     private var statusText: TextView? = null
     private var startBtn: Button? = null
     private var arrowBtn: Button? = null
+    private var abBtn: Button? = null
+    private var amBtn: Button? = null
+    private var humBtn: Button? = null
 
     private var autoCollapsedOnce = false
 
@@ -44,6 +47,9 @@ class ControlOverlayService : Service() {
             collapsedView?.text = "♞ $short"
             startBtn?.text = if (EngineCoordinator.isStarted()) "Stop" else "Start"
             arrowBtn?.text = "Arrow:${if (ArrowOverlayRenderer.enabled) "ON" else "OFF"}"
+            abBtn?.text = "AB:${if (EloManager.antiBlunder) "ON" else "OFF"}"
+            amBtn?.text = "AM:${if (EloManager.antiMiss) "ON" else "OFF"}"
+            humBtn?.text = "HUM:${if (EloManager.humanizer) "ON" else "OFF"}"
             if (EngineCoordinator.isStarted() && !autoCollapsedOnce) {
                 autoCollapsedOnce = true
                 minimize()
@@ -240,7 +246,7 @@ class ControlOverlayService : Service() {
         sliderRow2.addView(thinkLabel)
         sliderRow2.addView(thinkSlider)
 
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val row1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
 
         startBtn = compactBtn("Start").apply {
             setOnClickListener {
@@ -263,16 +269,35 @@ class ControlOverlayService : Service() {
             setOnClickListener { stopSelf() }
         }
 
-        row.addView(startBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.2f))
-        row.addView(resetBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        row.addView(arrowBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.2f))
-        row.addView(hideBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.8f))
+        row1.addView(startBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.2f))
+        row1.addView(resetBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        row1.addView(arrowBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.2f))
+        row1.addView(hideBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.8f))
+
+        val row2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+
+        abBtn = compactBtn("AB:ON").apply {
+            setOnClickListener { EngineCoordinator.toggleAntiBlunder() }
+        }
+
+        amBtn = compactBtn("AM:ON").apply {
+            setOnClickListener { EngineCoordinator.toggleAntiMiss() }
+        }
+
+        humBtn = compactBtn("HUM:ON").apply {
+            setOnClickListener { EngineCoordinator.toggleHumanizer() }
+        }
+
+        row2.addView(abBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        row2.addView(amBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        row2.addView(humBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
 
         panel.addView(header)
         panel.addView(statusText)
         panel.addView(sliderRow1)
         panel.addView(sliderRow2)
-        panel.addView(row)
+        panel.addView(row1)
+        panel.addView(row2)
         return panel
     }
 
