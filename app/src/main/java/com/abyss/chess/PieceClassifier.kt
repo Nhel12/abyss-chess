@@ -115,7 +115,6 @@ class PieceClassifier(context: Context) {
         emptyLightEnergy = lightSum / lightCount
         emptyDarkEnergy = darkSum / darkCount
 
-        // sanity: pieces must have higher energy than empties
         var pieceEnergy = 0f
         var pieceCount = 0
         for (i in 0..15) { pieceEnergy += data[i].energy; pieceCount++ }
