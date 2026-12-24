@@ -113,7 +113,7 @@ class ControlOverlayService : Service() {
         }
 
         val title = TextView(this).apply {
-            text = "abyss-chess"
+            text = "Abyss Chess"
             setTextColor(Color.WHITE)
             textSize = 15f
             setTypeface(typeface, Typeface.BOLD)
