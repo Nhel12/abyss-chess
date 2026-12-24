@@ -3,85 +3,91 @@ package com.abyss.chess
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Rect
+import android.util.Log
 import kotlin.math.abs
 
 object BoardDetector {
 
+    private const val TAG = "AbyssChess"
+    private const val MIN_SCORE = 0.22f
+
     fun detect(screen: Bitmap): Rect? {
         val W = screen.width
         val H = screen.height
-        val side = minOf(W, H)
-        return if (side == W) scanVertical(screen, side) else scanHorizontal(screen, side)
-    }
+        val baseSide = minOf(W, H)
+        val minSide = (baseSide * 0.85f).toInt().coerceAtLeast(8)
+        if (baseSide <= 0) return null
 
-    private fun scanVertical(screen: Bitmap, side: Int): Rect? {
-        val H = screen.height
-        val maxTop = H - side
-        if (maxTop < 0 || side <= 0) return null
-
-        var bestTop = -1
         var bestScore = -1f
-        val coarse = 6
-        var t = 0
-        while (t <= maxTop) {
-            val s = scoreAt(screen, 0, t, side)
-            if (s > bestScore) {
-                bestScore = s
-                bestTop = t
-            }
-            t += coarse
-        }
-        if (bestScore < 0.22f) return null
+        var bestRect: Rect? = null
+        var bestSide = baseSide
 
-        var bt = bestTop
-        var bs = bestScore
-        var tt = (bestTop - coarse).coerceAtLeast(0)
-        val end = (bestTop + coarse).coerceAtMost(maxTop)
-        while (tt <= end) {
-            val s = scoreAt(screen, 0, tt, side)
-            if (s > bs) {
-                bs = s
-                bt = tt
+        var side = baseSide
+        while (side >= minSide) {
+            val r = scanAtSide(screen, side, W, H)
+            if (r != null && r.first > bestScore) {
+                bestScore = r.first
+                bestRect = r.second
+                bestSide = side
             }
-            tt++
+            side -= 8
         }
-        if (bs < 0.22f) return null
-        return Rect(0, bt, side, bt + side)
+
+        if (bestRect == null || bestScore < MIN_SCORE) {
+            Log.d(TAG, "detect: none (best=$bestScore)")
+            return null
+        }
+        Log.d(TAG, "detect: rect=$bestRect side=$bestSide score=$bestScore")
+        return bestRect
     }
 
-    private fun scanHorizontal(screen: Bitmap, side: Int): Rect? {
-        val W = screen.width
+    private fun scanAtSide(screen: Bitmap, side: Int, W: Int, H: Int): Pair<Float, Rect>? {
         val maxLeft = W - side
-        if (maxLeft < 0 || side <= 0) return null
+        val maxTop = H - side
+        if (maxLeft < 0 || maxTop < 0) return null
 
-        var bestLeft = -1
-        var bestScore = -1f
-        val coarse = 6
+        var coarseScore = -1f
+        var coarseLeft = 0
+        var coarseTop = 0
+        val step = 12
         var l = 0
         while (l <= maxLeft) {
-            val s = scoreAt(screen, l, 0, side)
-            if (s > bestScore) {
-                bestScore = s
-                bestLeft = l
+            var t = 0
+            while (t <= maxTop) {
+                val s = scoreAt(screen, l, t, side)
+                if (s > coarseScore) {
+                    coarseScore = s
+                    coarseLeft = l
+                    coarseTop = t
+                }
+                t += step
             }
-            l += coarse
+            l += step
         }
-        if (bestScore < 0.22f) return null
 
-        var bl = bestLeft
-        var bs = bestScore
-        var ll = (bestLeft - coarse).coerceAtLeast(0)
-        val end = (bestLeft + coarse).coerceAtMost(maxLeft)
-        while (ll <= end) {
-            val s = scoreAt(screen, ll, 0, side)
-            if (s > bs) {
-                bs = s
-                bl = ll
+        var bestScore = coarseScore
+        var bestLeft = coarseLeft
+        var bestTop = coarseTop
+        val l0 = (coarseLeft - step).coerceAtLeast(0)
+        val l1 = (coarseLeft + step).coerceAtMost(maxLeft)
+        val t0 = (coarseTop - step).coerceAtLeast(0)
+        val t1 = (coarseTop + step).coerceAtMost(maxTop)
+        var ll = l0
+        while (ll <= l1) {
+            var tt = t0
+            while (tt <= t1) {
+                val s = scoreAt(screen, ll, tt, side)
+                if (s > bestScore) {
+                    bestScore = s
+                    bestLeft = ll
+                    bestTop = tt
+                }
+                tt++
             }
             ll++
         }
-        if (bs < 0.22f) return null
-        return Rect(bl, 0, bl + side, side)
+
+        return bestScore to Rect(bestLeft, bestTop, bestLeft + side, bestTop + side)
     }
 
     private fun scoreAt(bmp: Bitmap, left: Int, top: Int, side: Int): Float {
@@ -92,7 +98,6 @@ object BoardDetector {
         var evenCnt = 0
         var oddCnt = 0
 
-        // Sample points away from bottom-left rank/file labels and square borders
         val fx = floatArrayOf(0.72f, 0.72f, 0.30f)
         val fy = floatArrayOf(0.25f, 0.75f, 0.30f)
 
@@ -133,9 +138,8 @@ object BoardDetector {
             val c = i % 8
             val isEven = (r + c) % 2 == 0
             val brighter = means[i] > threshold
-            if ((isEven && evenBrighter && brighter) || (!isEven && !evenBrighter && !brighter)) {
-                matches++
-            }
+            val expectedBright = if (isEven) evenBrighter else !evenBrighter
+            if (expectedBright == brighter) matches++
         }
         val consistency = matches / 64f
         return diff * 2.2f + (consistency - 0.5f) * 0.45f
