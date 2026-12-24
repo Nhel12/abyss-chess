@@ -59,7 +59,7 @@ object MoveTracker {
             try {
                 if (BARE_SQUARE.matches(t.san)) {
                     val target = t.san.filter { it in 'a'..'h' || it in '1'..'8' }
-                    val candidates = board.legalMoves.filter { squareName(it.to) == target }
+                    val candidates = board.legalMoves().filter { squareName(it.to) == target }
 
                     val chosen: Move? = when {
                         candidates.isEmpty() -> null
