@@ -12,6 +12,11 @@ data class BoardState(
     val signature: String
 ) {
     companion object {
+        private const val MAX_NODES = 150
+        private const val MAX_DEPTH = 10
+        private const val MAX_WALK_MS = 150L
+        private const val MAX_LABEL = 100
+
         private val PIECE_RE = Regex(
             """^(White|Black)\s+(Pawn|Knight|Bishop|Rook|Queen|King)\s+on\s+([a-h][1-8])$""",
             RegexOption.IGNORE_CASE
@@ -21,21 +26,30 @@ data class BoardState(
 
         fun fromAccessibility(root: AccessibilityNodeInfo?): BoardState? {
             if (root == null) return null
+            val start = System.currentTimeMillis()
             val pieces = mutableMapOf<String, Char>()
             val rects = mutableMapOf<String, Rect>()
-            var sideToMoveLabel: Boolean? = null
-            val signatures = mutableListOf<String>()
+            var sideToMove: Boolean? = null
             val diagLabels = mutableListOf<String>()
+            var visited = 0
 
-            fun walk(node: AccessibilityNodeInfo?) {
-                if (node == null) return
-                val labels = listOfNotNull(
-                    node.contentDescription?.toString(),
-                    node.text?.toString()
-                ).map { it.trim() }
+            val stack = ArrayList<Pair<AccessibilityNodeInfo, Int>>(64)
+            stack.add(root to 0)
 
-                for (label in labels) {
-                    if (label.isNotEmpty()) diagLabels.add(label)
+            while (stack.isNotEmpty()) {
+                if (System.currentTimeMillis() - start > MAX_WALK_MS) break
+                if (visited >= MAX_NODES) break
+                val (node, depth) = stack.removeAt(stack.size - 1)
+                visited++
+
+                val cd = node.contentDescription?.toString()?.trim()
+                val tx = node.text?.toString()?.trim()
+                var label: String? = null
+                if (!cd.isNullOrEmpty()) label = cd
+                if (!tx.isNullOrEmpty() && tx != cd) label = if (label == null) tx else "$label $tx"
+
+                if (label != null && label.length <= MAX_LABEL) {
+                    if (diagLabels.size < 8) diagLabels.add(label)
 
                     PIECE_RE.matchEntire(label)?.let { m ->
                         val color = if (m.groupValues[1].equals("White", true)) 'W' else 'B'
@@ -48,7 +62,6 @@ data class BoardState(
                         }
                         val finalChar = if (color == 'W') ch.uppercaseChar() else ch
                         pieces[sq] = finalChar
-                        signatures.add("$sq$finalChar")
                         val r = Rect()
                         node.getBoundsInScreen(r)
                         if (r.width() > 0 && r.height() > 0) {
@@ -61,7 +74,6 @@ data class BoardState(
 
                     EMPTY_RE.matchEntire(label)?.let { m ->
                         val sq = m.groupValues[1].lowercase()
-                        signatures.add("$sq.")
                         if (!rects.containsKey(sq)) {
                             val r = Rect()
                             node.getBoundsInScreen(r)
@@ -70,24 +82,29 @@ data class BoardState(
                     }
 
                     TO_MOVE_RE.find(label)?.let { m ->
-                        sideToMoveLabel = m.groupValues[1].equals("White", true)
+                        sideToMove = m.groupValues[1].equals("White", true)
                     }
                 }
-                for (i in 0 until node.childCount) walk(node.getChild(i))
+
+                if (depth < MAX_DEPTH) {
+                    val count = node.childCount
+                    for (i in 0 until count) {
+                        val child = try { node.getChild(i) } catch (_: Throwable) { null }
+                        if (child != null) stack.add(child to depth + 1)
+                        if (stack.size + visited >= MAX_NODES) break
+                    }
+                }
             }
 
-            walk(root)
-
             if (pieces.isEmpty() && rects.isEmpty()) {
-                val diag = "pieces=0 rects=0 labels=${diagLabels.size} sample=${diagLabels.take(6).joinToString(" | ")}"
+                val diag = "pieces=0 rects=0 nodes=$visited sample=${diagLabels.take(5).joinToString(" | ")}"
                 return BoardState(emptyMap(), true, true, emptyMap(), "", "diag|$diag")
             }
             if (rects.size < 16) {
-                val diag = "pieces=${pieces.size} rects=${rects.size} labels=${diagLabels.size} sample=${diagLabels.take(6).joinToString(" | ")}"
+                val diag = "pieces=${pieces.size} rects=${rects.size} nodes=$visited sample=${diagLabels.take(5).joinToString(" | ")}"
                 return BoardState(pieces, true, true, rects, "", "diag|$diag")
             }
 
-            // Player color = color of pieces at the bottom of the board.
             val pieceRects = pieces.keys.mapNotNull { sq -> rects[sq]?.let { sq to it.centerY() } }
             val playerIsWhite: Boolean = if (pieceRects.size >= 4) {
                 val sorted = pieceRects.sortedByDescending { it.second }
@@ -104,11 +121,9 @@ data class BoardState(
                 if (a1 != null && a8 != null) a1.centerY() > a8.centerY() else true
             }
 
-            // If tree gives "Black to move", use it. If not, default to player's turn
-            // (EngineCoordinator corrects it via board diff on next state).
-            val stm = sideToMoveLabel ?: playerIsWhite
+            val stm = sideToMove ?: playerIsWhite
             val fen = buildFen(pieces, stm)
-            val sig = (if (stm) "w" else "b") + "|" + signatures.sorted().joinToString(",")
+            val sig = (if (stm) "w" else "b") + "|" + pieces.entries.sortedBy { it.key }.joinToString(",") { "${it.key}${it.value}" }
             return BoardState(pieces, stm, playerIsWhite, rects, fen, sig)
         }
 
