@@ -37,9 +37,7 @@ class ArrowOverlayService : Service() {
     override fun onCreate() {
         super.onCreate()
         instance = this
-        try {
-            startAsForeground()
-        } catch (_: Throwable) {}
+        try { startAsForeground() } catch (_: Throwable) {}
         try {
             wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
             arrowView = ArrowView(this)
@@ -66,8 +64,7 @@ class ArrowOverlayService : Service() {
         val channelId = "abyss_arrow"
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            val ch = NotificationChannel(channelId, "Abyss Arrow", NotificationManager.IMPORTANCE_LOW)
-            nm.createNotificationChannel(ch)
+            nm.createNotificationChannel(NotificationChannel(channelId, "Abyss Arrow", NotificationManager.IMPORTANCE_LOW))
         }
         val notif: Notification = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             Notification.Builder(this, channelId)
@@ -91,9 +88,7 @@ class ArrowOverlayService : Service() {
     }
 
     override fun onDestroy() {
-        if (added && arrowView != null) {
-            runCatching { wm.removeView(arrowView) }
-        }
+        if (added && arrowView != null) runCatching { wm.removeView(arrowView) }
         added = false
         if (instance === this) instance = null
         super.onDestroy()
@@ -107,7 +102,6 @@ class ArrowOverlayService : Service() {
     }
 
     fun setDebugRect(rect: Rect?) {}
-
     fun setStatus(text: String) {}
 
     fun clearArrow() {
@@ -121,6 +115,7 @@ class ArrowOverlayService : Service() {
         private var from: PointF? = null
         private var to: PointF? = null
         private var sqSize: Float = 100f
+        private val loc = IntArray(2)
 
         private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.argb(90, 0, 180, 255)
@@ -147,9 +142,14 @@ class ArrowOverlayService : Service() {
 
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
-            val f = from ?: return
-            val t = to ?: return
+            val f0 = from ?: return
+            val t0 = to ?: return
             val sq = if (sqSize > 0f) sqSize else 100f
+
+            // Convert physical-screen coords (from accessibility) to view-local coords.
+            getLocationOnScreen(loc)
+            val f = PointF(f0.x - loc[0], f0.y - loc[1])
+            val t = PointF(t0.x - loc[0], t0.y - loc[1])
 
             glowPaint.strokeWidth = sq * 0.22f
             paint.strokeWidth = sq * 0.12f
