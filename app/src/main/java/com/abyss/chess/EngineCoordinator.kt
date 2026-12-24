@@ -107,7 +107,6 @@ object EngineCoordinator {
         statusText = "Reset"
     }
 
-    // Compatibility wrapper.
     fun toggleColor() {
         userIsWhite = !userIsWhite
         autoColor = false
