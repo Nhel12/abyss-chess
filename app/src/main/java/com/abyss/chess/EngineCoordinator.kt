@@ -29,7 +29,7 @@ object EngineCoordinator {
     private var lastFen: String? = null
     private var lastMove: String? = null
     private var lastArrowRect: Rect? = null
-    private var lastGoodRect: Rect? = null
+    private var lastFlipped: Boolean? = null
 
     @Volatile var statusText: String = "Idle"
 
@@ -50,8 +50,8 @@ object EngineCoordinator {
     fun stop() {
         runCatching { engine.stop() }
         started = false
-        lastGoodRect = null
         lastArrowRect = null
+        lastFlipped = null
         lastFen = null
         lastMove = null
         autoColor = true
@@ -64,7 +64,7 @@ object EngineCoordinator {
         lastFen = null
         lastMove = null
         lastArrowRect = null
-        lastGoodRect = null
+        lastFlipped = null
         autoColor = true
         statusText = "Reset — start new game"
     }
@@ -89,12 +89,7 @@ object EngineCoordinator {
         busy.set(true)
         CoroutineScope(Dispatchers.Default).launch {
             try {
-                val rect = if (panelExpanded && lastGoodRect != null) {
-                    lastGoodRect
-                } else {
-                    BoardDetector.detect(screen)?.also { lastGoodRect = it }
-                }
-
+                val rect = BoardDetector.detect(screen)
                 if (rect == null) {
                     statusText = "Searching board..."
                     ArrowOverlayService.instance?.clearArrow()
@@ -130,6 +125,7 @@ object EngineCoordinator {
                     statusText = "Opponent's turn | $base"
                     ArrowOverlayService.instance?.clearArrow()
                     lastArrowRect = null
+                    lastMove = null
                     return@launch
                 }
 
@@ -145,20 +141,22 @@ object EngineCoordinator {
                 }
 
                 val move = lastMove ?: return@launch
-                val rectChanged = rect != lastArrowRect
+                val flipped = !userIsWhite
+                val rectChanged = lastArrowRect != rect
+                val flipChanged = lastFlipped != flipped
 
-                if (fenChanged || rectChanged || changed) {
+                if (fenChanged || changed || rectChanged || flipChanged) {
                     val from = move.substring(0, 2)
                     val to = move.substring(2, 4)
-                    val flipped = !userIsWhite
                     val fPt: PointF = ArrowOverlayService.squareToScreen(from, rect, flipped)
                     val tPt: PointF = ArrowOverlayService.squareToScreen(to, rect, flipped)
-                    ArrowOverlayService.instance?.setArrow(fPt, tPt)
+                    val sqSize = rect.width() / 8f
+                    ArrowOverlayService.instance?.setArrow(fPt, tPt, sqSize)
                     lastArrowRect = Rect(rect)
-                    statusText = "Play $from → $to | $base"
-                } else {
-                    statusText = "Play ${move.substring(0, 2)} → ${move.substring(2, 4)} | $base"
+                    lastFlipped = flipped
                 }
+
+                statusText = "Play ${move.substring(0, 2)} → ${move.substring(2, 4)} | $base"
             } catch (t: Throwable) {
                 statusText = "Err: ${t.message}"
             } finally {
