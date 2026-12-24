@@ -3,14 +3,12 @@ package com.abyss.chess
 import android.content.Context
 import android.content.Intent
 import android.graphics.PointF
-import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicBoolean
 
 object EngineCoordinator {
-    private const val TAG = "AbyssChess"
     private val engine = ChessEngine()
     private var started = false
     private val busy = AtomicBoolean(false)
@@ -70,9 +68,15 @@ object EngineCoordinator {
     fun isStarted(): Boolean = started
     fun isLearned(): Boolean = true
 
-    // Called by ChessAccessibilityService
     fun onBoardState(state: BoardState, context: Context) {
         if (!started) ensureStarted(context)
+
+        // Diagnostic pass-through: show what the accessibility tree contains.
+        if (state.signature.startsWith("diag|")) {
+            statusText = "A11Y: ${state.signature.removePrefix("diag|")}"
+            return
+        }
+
         if (busy.get()) return
         busy.set(true)
         CoroutineScope(Dispatchers.Default).launch {
@@ -128,6 +132,5 @@ object EngineCoordinator {
         }
     }
 
-    // Old capture path — no-op now. Leave this so existing calls don't break.
     fun onFrame(context: Context, screen: android.graphics.Bitmap) {}
 }
