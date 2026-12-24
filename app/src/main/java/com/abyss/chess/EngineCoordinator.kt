@@ -11,7 +11,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 object EngineCoordinator {
     private val engine = ChessEngine()
-    private var started = false
+    private val engineReady = AtomicBoolean(false)
+    private val engineStarting = AtomicBoolean(false)
     private val busy = AtomicBoolean(false)
 
     @Volatile var targetElo: Int = 2000
@@ -32,18 +33,25 @@ object EngineCoordinator {
 
     fun ensureStarted(context: Context): Boolean {
         startOverlayService(context)
-        if (started) return true
-        return try {
-            engine.start(context.applicationInfo.nativeLibraryDir)
-            started = true
-            statusText = if (ChessAccessibilityService.isEnabled(context)) "Accessibility ready"
-            else "Enable Accessibility"
-            true
-        } catch (t: Throwable) {
-            started = false
-            statusText = "Engine failed: ${t.message}"
-            false
+        if (engineReady.get()) return true
+        if (!engineStarting.compareAndSet(false, true)) return false
+
+        statusText = "Starting engine..."
+        val app = context.applicationContext
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                engine.start(app.applicationInfo.nativeLibraryDir)
+                engineReady.set(true)
+                statusText = if (ChessAccessibilityService.isEnabled(app)) "Accessibility ready"
+                else "Enable Accessibility"
+            } catch (t: Throwable) {
+                engineReady.set(false)
+                statusText = "Engine failed: ${t.message}"
+            } finally {
+                engineStarting.set(false)
+            }
         }
+        return false
     }
 
     private fun startOverlayService(context: Context) {
@@ -56,7 +64,8 @@ object EngineCoordinator {
 
     fun stop() {
         runCatching { engine.stop() }
-        started = false
+        engineReady.set(false)
+        engineStarting.set(false)
         lastFen = null
         lastMove = null
         lastPlacement = null
@@ -78,14 +87,18 @@ object EngineCoordinator {
         statusText = "Color manual: ${if (userIsWhite) "W" else "B"}"
     }
 
-    fun isStarted(): Boolean = started
+    fun isStarted(): Boolean = engineReady.get()
     fun isLearned(): Boolean = true
 
     fun onBoardState(state: BoardState, context: Context) {
-        if (!started) ensureStarted(context)
-
         if (state.signature.startsWith("diag|")) {
             statusText = "A11Y: ${state.signature.removePrefix("diag|")}"
+            return
+        }
+
+        if (!engineReady.get()) {
+            ensureStarted(context)
+            statusText = "Starting engine..."
             return
         }
 
