@@ -105,7 +105,6 @@ data class BoardState(
                 return BoardState(pieces, true, true, rects, "", "diag|$diag")
             }
 
-            // Auto color: the side whose pieces sit lower on screen is the player.
             var whiteYSum = 0f
             var whiteCnt = 0
             var blackYSum = 0f
