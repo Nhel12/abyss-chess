@@ -14,11 +14,13 @@ class ChessAccessibilityService : AccessibilityService() {
         super.onServiceConnected()
         instance = this
         runCatching { startService(Intent(this, ArrowOverlayService::class.java)) }
+        EngineCoordinator.statusText = "Accessibility connected"
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
-        if (event.packageName?.toString() != "com.chess") return
+        val pkg = event.packageName?.toString() ?: return
+        if (pkg != "com.chess") return
         val root = rootInActiveWindow ?: return
         val state = BoardState.fromAccessibility(root) ?: return
         if (state.signature == lastSignature) return
