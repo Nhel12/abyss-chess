@@ -5,6 +5,7 @@ import android.content.Intent
 import android.graphics.PointF
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -30,13 +31,11 @@ object EngineCoordinator {
     private var lastSideToMove: Boolean? = null
 
     fun ensureStarted(context: Context): Boolean {
+        startOverlayService(context)
         if (started) return true
         return try {
             engine.start(context.applicationInfo.nativeLibraryDir)
             started = true
-            if (ArrowOverlayService.instance == null) {
-                runCatching { context.startService(Intent(context, ArrowOverlayService::class.java)) }
-            }
             statusText = if (ChessAccessibilityService.isEnabled(context)) "Accessibility ready"
             else "Enable Accessibility"
             true
@@ -45,6 +44,14 @@ object EngineCoordinator {
             statusText = "Engine failed: ${t.message}"
             false
         }
+    }
+
+    private fun startOverlayService(context: Context) {
+        if (ArrowOverlayService.instance != null) return
+        val app = context.applicationContext
+        val intent = Intent(app, ArrowOverlayService::class.java)
+        runCatching { app.startForegroundService(intent) }
+            .recoverCatching { app.startService(intent) }
     }
 
     fun stop() {
@@ -83,7 +90,8 @@ object EngineCoordinator {
         }
 
         val playerWhite = if (autoColor) state.playerIsWhite else userIsWhite
-        val sideWhite = inferSideToMove(state, playerWhite)
+        if (autoColor) userIsWhite = playerWhite
+        val sideWhite = inferSideToMove(state)
 
         if (busy.get()) return
         busy.set(true)
@@ -100,18 +108,18 @@ object EngineCoordinator {
                 }
 
                 val fen = state.fen
-                if (fen == lastFen && lastMove != null) {
-                    val mv = lastMove!!
-                    statusText = "Play ${mv.substring(0, 2)} → ${mv.substring(2, 4)} | $base"
-                    return@launch
-                }
-
-                statusText = "Thinking... | $base"
-                EloManager.configure(engine, targetElo)
-                val move = EloManager.pickMove(engine, fen, targetElo, depth)
-                if (move.length < 4) {
-                    statusText = "No move | $base"
-                    return@launch
+                var move = lastMove
+                if (fen != lastFen || move == null) {
+                    statusText = "Thinking... | $base"
+                    EloManager.configure(engine, targetElo)
+                    val computed = EloManager.pickMove(engine, fen, targetElo, depth)
+                    if (computed.length < 4) {
+                        statusText = "No move | $base"
+                        return@launch
+                    }
+                    lastFen = fen
+                    lastMove = computed
+                    move = computed
                 }
 
                 val fromSq = move.substring(0, 2)
@@ -126,10 +134,8 @@ object EngineCoordinator {
                 val fromPt = PointF(fromRect.exactCenterX(), fromRect.exactCenterY())
                 val toPt = PointF(toRect.exactCenterX(), toRect.exactCenterY())
                 val sqSize = fromRect.width().toFloat()
-                ArrowOverlayService.instance?.setArrow(fromPt, toPt, sqSize)
 
-                lastFen = fen
-                lastMove = move
+                drawArrowWithRetry(context, fromPt, toPt, sqSize)
                 statusText = "Play $fromSq → $toSq | $base"
             } catch (t: Throwable) {
                 statusText = "Err: ${t.message}"
@@ -139,7 +145,26 @@ object EngineCoordinator {
         }
     }
 
-    private fun inferSideToMove(state: BoardState, playerWhite: Boolean): Boolean {
+    private fun drawArrowWithRetry(context: Context, fromPt: PointF, toPt: PointF, sqSize: Float) {
+        startOverlayService(context)
+        val svc = ArrowOverlayService.instance
+        if (svc != null) {
+            svc.setArrow(fromPt, toPt, sqSize)
+            return
+        }
+        CoroutineScope(Dispatchers.Default).launch {
+            repeat(15) {
+                delay(200)
+                val s = ArrowOverlayService.instance
+                if (s != null) {
+                    s.setArrow(fromPt, toPt, sqSize)
+                    return@launch
+                }
+            }
+        }
+    }
+
+    private fun inferSideToMove(state: BoardState): Boolean {
         val prev = lastPlacement
         val prevSide = lastSideToMove
         lastPlacement = state.placement
@@ -162,8 +187,8 @@ object EngineCoordinator {
         }
 
         val side = when {
-            movedWhite && !movedBlack -> false   // White just moved -> Black to move
-            movedBlack && !movedWhite -> true    // Black just moved -> White to move
+            movedWhite && !movedBlack -> false
+            movedBlack && !movedWhite -> true
             else -> state.sideToMove
         }
         lastSideToMove = side
