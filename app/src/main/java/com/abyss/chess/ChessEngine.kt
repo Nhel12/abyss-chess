@@ -65,7 +65,18 @@ class ChessEngine {
         waitFor("readyok", 1500)
     }
 
+    // Compatibility wrapper for older callers.
+    @Synchronized
+    fun configureLimitStrength(elo: Int, skill: Int) {
+        configureStrength(elo, skill, 1)
+    }
+
     data class Candidate(val uci: String, val scoreCp: Int)
+
+    @Synchronized
+    fun getBestMove(fen: String, depth: Int): String {
+        return getBestMove(fen, depth, 0)
+    }
 
     @Synchronized
     fun getBestMove(fen: String, depth: Int, movetimeMs: Int): String {
@@ -106,7 +117,11 @@ class ChessEngine {
 
         val best = LinkedHashMap<String, Int>()
         val deadline = System.currentTimeMillis() + (if (movetimeMs > 0) movetimeMs.toLong() + 3000L else 15000L)
-        val mpv = Regex("""multipv\s+(\d+).*?score\s+cp\s+(-?\d+).*?\bpv\s+([a-h][1-8][a-h][1-8][qrbn]?)""", RegexOption.IGNORE_CASE)
+        val mpv = Regex(
+            """multipv\s+(\d+).*?score\s+cp\s+(-?\d+).*?\bpv\s+([a-h][1-8][a-h][1-8][qrbn]?)""",
+            RegexOption.IGNORE_CASE
+        )
+
         while (System.currentTimeMillis() < deadline) {
             val line = try { r.readLine() } catch (_: Throwable) { null } ?: break
             if (line.startsWith("bestmove")) break
@@ -116,7 +131,10 @@ class ChessEngine {
             val uci = m.groupValues[3].lowercase()
             if (idx <= n) best.putIfAbsent(uci, cp)
         }
-        return best.entries.map { Candidate(it.key, it.value) }.sortedByDescending { it.second }
+
+        return best.entries
+            .map { Candidate(it.key, it.value) }
+            .sortedByDescending { it.second }
     }
 
     @Synchronized
