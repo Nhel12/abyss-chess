@@ -40,31 +40,56 @@ object MoveTracker {
 
     @Synchronized
     fun applyTokens(tokens: List<MoveToken>, boardBitmap: Bitmap?, whiteBottom: Boolean): Boolean {
-        val diff = computeDiff(boardBitmap)
-
         if (tokens.isEmpty()) return false
 
         if (applied.size >= 2 && tokens.any { it.moveNumber == 1 }) {
             reset()
-            prevSignature = null
         }
+
+        val diff = computeDiff(boardBitmap)
 
         var changed = false
 
         for (t in tokens) {
             val key = "${t.moveNumber}:${t.san}"
             if (key == lastAppliedKey) continue
-
             if (applied.isNotEmpty() && applied.last() == t.san && t.moveNumber <= expectedMoveNumber()) continue
 
-            val move = resolveMove(t.san, diff, whiteBottom) ?: continue
             val beforeFen = board.fen
             try {
-                board.doMove(move)
+                if (BARE_SQUARE.matches(t.san)) {
+                    val target = t.san.filter { it in 'a'..'h' || it in '1'..'8' }
+                    val candidates = board.legalMoves.filter { squareName(it.to) == target }
+
+                    val chosen: Move? = when {
+                        candidates.isEmpty() -> null
+                        candidates.size == 1 -> candidates[0]
+                        diff != null -> {
+                            var best: Move? = null
+                            var bestScore = -1f
+                            for (mv in candidates) {
+                                val fromIdx = squareToBitmapIndex(mv.from, whiteBottom)
+                                val toIdx = squareToBitmapIndex(mv.to, whiteBottom)
+                                val score = diff[fromIdx] * 1.5f + diff[toIdx] * 1.0f
+                                if (score > bestScore) {
+                                    bestScore = score
+                                    best = mv
+                                }
+                            }
+                            best
+                        }
+                        else -> candidates[0]
+                    }
+
+                    if (chosen != null) board.doMove(chosen)
+                } else {
+                    board.doMove(t.san)
+                }
             } catch (e: Exception) {
                 lastError = "illegal ${t.san}: ${e.message}"
                 continue
             }
+
             if (board.fen != beforeFen) {
                 applied.add(t.san)
                 lastAppliedKey = key
@@ -82,78 +107,32 @@ object MoveTracker {
 
     private fun expectedMoveNumber(): Int = applied.size / 2 + 1
 
-    private fun resolveMove(san: String, diff: FloatArray?, whiteBottom: Boolean): Move? {
-        if (BARE_SQUARE.matches(san)) {
-            val target = san.filter { it in 'a'..'h' || it in '1'..'8' }
-            val candidates = board.legalMoves.filter {
-                squareName(it.to) == target
-            }
-            if (candidates.isEmpty()) return null
-            if (candidates.size == 1) return candidates[0]
-
-            if (diff != null) {
-                var best: Move? = null
-                var bestScore = -1f
-                for (mv in candidates) {
-                    val fromIdx = squareToBitmapIndex(mv.from, whiteBottom)
-                    val toIdx = squareToBitmapIndex(mv.to, whiteBottom)
-                    val score = diff[fromIdx] * 1.4f + diff[toIdx] * 1.0f
-                    if (score > bestScore) {
-                        bestScore = score
-                        best = mv
-                    }
-                }
-                if (best != null) return best
-            }
-            return candidates[0]
-        }
-
-        // SAN with piece letter or castling
-        return try {
-            board.legalMoves.firstOrNull { it.toString().equals(san, true) || sanMatches(it, san) }
-                ?: run {
-                    board.doMove(san)
-                    null
-                }
-        } catch (_: Throwable) {
-            null
-        }
-    }
-
-    private fun sanMatches(mv: Move, san: String): Boolean {
-        val clean = san.replace("+", "").replace("#", "").replace("x", "")
-        return when {
-            clean.startsWith("O-O-O") -> board.isMoved && false
-            clean.startsWith("O-O") -> false
-            else -> false
-        }
-    }
-
     private fun computeDiff(current: Bitmap?): FloatArray? {
         if (current == null) return null
-        val curSig = extractSignature(current)
+        val cur = extractSignature(current)
         val prev = prevSignature
         val diff = FloatArray(64)
         if (prev == null) return diff
         for (i in 0 until 64) {
-            diff[i] = kotlin.math.abs(curSig[i] - prev[i])
+            diff[i] = kotlin.math.abs(cur[i] - prev[i])
         }
         return diff
     }
 
     private fun extractSignature(bmp: Bitmap): FloatArray {
         val sq = bmp.width / 8
+        if (sq <= 0) return FloatArray(64)
         val out = FloatArray(64)
         for (r in 0 until 8) for (c in 0 until 8) {
             val left = c * sq
             val top = r * sq
             val m = (sq * 0.22f).toInt()
-            var sum = 0f
-            var count = 0
-            val y0 = top + m
-            val y1 = (top + sq - m).coerceAtMost(bmp.height - 1)
             val x0 = left + m
             val x1 = (left + sq - m).coerceAtMost(bmp.width - 1)
+            val y0 = top + m
+            val y1 = (top + sq - m).coerceAtMost(bmp.height - 1)
+            var sum = 0f
+            var count = 0
             var y = y0
             while (y <= y1) {
                 var x = x0
