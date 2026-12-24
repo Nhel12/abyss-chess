@@ -4,165 +4,144 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import com.github.bhlangonijr.chesslib.Board
 import com.github.bhlangonijr.chesslib.Side
-import com.github.bhlangonijr.chesslib.Square
-import com.github.bhlangonijr.chesslib.move.Move
 
 object MoveTracker {
-
     private var board: Board = Board()
-    private val applied = mutableListOf<String>()
-    private var lastAppliedKey: String? = null
+    private val history = mutableListOf<String>()
+    private var appliedCount = 0
     private var lastError: String? = null
-    private var prevSignature: FloatArray? = null
 
-    private val BARE_SQUARE = Regex("""^[a-h][1-8][+#]?$""")
+    @Volatile var unsynced: Boolean = false
+        private set
 
-    @Synchronized
-    fun reset() {
-        board = Board()
-        applied.clear()
-        lastAppliedKey = null
-        lastError = null
-        prevSignature = null
+    private val BARE_SQUARE = Regex("""^([a-h][1-8])[+#]?$""")
+
+    @Synchronized fun reset() {
+        board = Board(); history.clear(); appliedCount = 0; lastError = null; unsynced = false
     }
+    @Synchronized fun getFen(): String = board.fen
+    @Synchronized fun moveCount(): Int = appliedCount
+    @Synchronized fun sideToMoveWhite(): Boolean = board.sideToMove == Side.WHITE
+    @Synchronized fun lastError(): String? = lastError
 
-    @Synchronized
-    fun getFen(): String = board.fen
-
-    @Synchronized
-    fun moveCount(): Int = applied.size
-
-    @Synchronized
-    fun sideToMoveWhite(): Boolean = board.sideToMove == Side.WHITE
-
-    @Synchronized
-    fun lastError(): String? = lastError
-
-    @Synchronized
-    fun applyTokens(tokens: List<MoveToken>, boardBitmap: Bitmap?, whiteBottom: Boolean): Boolean {
+    @Synchronized fun applyTokens(tokens: List<MoveToken>, boardBitmap: Bitmap?, whiteBottom: Boolean): Boolean {
         if (tokens.isEmpty()) return false
-
-        if (applied.size >= 2 && tokens.any { it.moveNumber == 1 }) {
-            reset()
-        }
-
-        val diff = computeDiff(boardBitmap)
-
+        val window = tokens.map { it.san }
+        mergeWindow(tokens, window)
+        if (appliedCount >= history.size) return false
+        val bmp = boardBitmap ?: return false
         var changed = false
-
-        for (t in tokens) {
-            val key = "${t.moveNumber}:${t.san}"
-            if (key == lastAppliedKey) continue
-            if (applied.isNotEmpty() && applied.last() == t.san && t.moveNumber <= expectedMoveNumber()) continue
-
-            val beforeFen = board.fen
-            try {
-                if (BARE_SQUARE.matches(t.san)) {
-                    val target = t.san.filter { it in 'a'..'h' || it in '1'..'8' }
-                    val candidates = board.legalMoves().filter { squareName(it.to) == target }
-
-                    val chosen: Move? = when {
-                        candidates.isEmpty() -> null
-                        candidates.size == 1 -> candidates[0]
-                        diff != null -> {
-                            var best: Move? = null
-                            var bestScore = -1f
-                            for (mv in candidates) {
-                                val fromIdx = squareToBitmapIndex(mv.from, whiteBottom)
-                                val toIdx = squareToBitmapIndex(mv.to, whiteBottom)
-                                val score = diff[fromIdx] * 1.5f + diff[toIdx] * 1.0f
-                                if (score > bestScore) {
-                                    bestScore = score
-                                    best = mv
-                                }
-                            }
-                            best
-                        }
-                        else -> candidates[0]
-                    }
-
-                    if (chosen != null) board.doMove(chosen)
-                } else {
-                    board.doMove(t.san)
-                }
+        var i = appliedCount
+        while (i < history.size) {
+            val before = board.fen
+            val ok = try {
+                applyOne(history[i], bmp, whiteBottom)
             } catch (e: Exception) {
-                lastError = "illegal ${t.san}: ${e.message}"
-                continue
+                lastError = "illegal ${history[i]}: ${e.message}"; false
             }
-
-            if (board.fen != beforeFen) {
-                applied.add(t.san)
-                lastAppliedKey = key
-                lastError = null
-                changed = true
-            }
+            if (!ok) { unsynced = true; break }
+            if (board.fen == before) { lastError = "no-op ${history[i]}"; unsynced = true; break }
+            appliedCount++
+            changed = true
+            i++
         }
-
-        if (boardBitmap != null) {
-            prevSignature = extractSignature(boardBitmap)
-        }
-
+        if (changed) unsynced = false
         return changed
     }
 
-    private fun expectedMoveNumber(): Int = applied.size / 2 + 1
-
-    private fun computeDiff(current: Bitmap?): FloatArray? {
-        if (current == null) return null
-        val cur = extractSignature(current)
-        val prev = prevSignature
-        val diff = FloatArray(64)
-        if (prev == null) return diff
-        for (i in 0 until 64) {
-            diff[i] = kotlin.math.abs(cur[i] - prev[i])
+    private fun mergeWindow(tokens: List<MoveToken>, window: List<String>) {
+        if (window.isEmpty()) return
+        if (history.isEmpty()) { history.addAll(window); lastError = null; return }
+        var k = minOf(history.size, window.size)
+        while (k > 0 && history.subList(history.size - k, history.size) != window.subList(0, k)) k--
+        if (k == 0) {
+            if (tokens.first().moveNumber == 1) {
+                reset()
+                history.addAll(window)
+                return
+            }
+            unsynced = true
+            lastError = "history gap: strip does not overlap"
+            return
         }
-        return diff
+        if (k == window.size) return
+        history.addAll(window.subList(k, window.size))
     }
 
-    private fun extractSignature(bmp: Bitmap): FloatArray {
-        val sq = bmp.width / 8
-        if (sq <= 0) return FloatArray(64)
+    private fun applyOne(san: String, bmp: Bitmap, whiteBottom: Boolean): Boolean {
+        val bare = BARE_SQUARE.matchEntire(san)
+        if (bare == null) { board.doMove(san); return true }
+        val target = bare.groupValues[1]
+        val candidates = board.legalMoves().filter { it.to.value().lowercase() == target }
+        if (candidates.isEmpty()) { lastError = "no legal move to $target"; return false }
+        if (candidates.size == 1) { board.doMove(candidates[0]); return true }
+
+        val energies = squareEnergies(bmp)
+        val scored = candidates.map { mv ->
+            mv to energies[squareToBitmapIndex(mv.from, whiteBottom)]
+        }.sortedBy { it.second }
+        val best = scored[0]
+        val second = scored[1]
+        if (best.second >= second.second * 0.85f) {
+            lastError = "ambiguous $target (from energy ${best.second} vs ${second.second})"
+            return false
+        }
+        board.doMove(best.first)
+        return true
+    }
+
+    @Synchronized fun isLegalUci(fen: String, uci: String): Boolean {
+        if (uci.length < 4) return false
+        return try {
+            val b = Board(); b.loadFromFen(fen)
+            val want = uci.substring(0, 4).lowercase()
+            b.legalMoves().any { it.from.value().lowercase() + it.to.value().lowercase() == want }
+        } catch (_: Throwable) { false }
+    }
+
+    private fun squareEnergies(bmp: Bitmap): FloatArray {
+        val sq = minOf(bmp.width, bmp.height) / 8
         val out = FloatArray(64)
+        if (sq <= 6) return out
+        val m = (sq * 0.22f).toInt()
         for (r in 0 until 8) for (c in 0 until 8) {
             val left = c * sq
             val top = r * sq
-            val m = (sq * 0.22f).toInt()
             val x0 = left + m
-            val x1 = (left + sq - m).coerceAtMost(bmp.width - 1)
+            val x1 = left + sq - m - 1
             val y0 = top + m
-            val y1 = (top + sq - m).coerceAtMost(bmp.height - 1)
+            val y1 = top + sq - m - 1
             var sum = 0f
-            var count = 0
+            var n = 0
             var y = y0
             while (y <= y1) {
                 var x = x0
                 while (x <= x1) {
-                    val p = bmp.getPixel(x, y)
-                    sum += Color.red(p) * 0.299f + Color.green(p) * 0.587f + Color.blue(p) * 0.114f
-                    count++
+                    val g = gray(bmp.getPixel(x, y))
+                    val gx = gray(bmp.getPixel(x + 1, y))
+                    val gy = gray(bmp.getPixel(x, y + 1))
+                    sum += kotlin.math.abs(gx - g) + kotlin.math.abs(gy - g)
+                    n++
                     x += 2
                 }
                 y += 2
             }
-            out[r * 8 + c] = if (count > 0) sum / count else 0f
+            out[r * 8 + c] = if (n > 0) sum / n else 0f
         }
         return out
     }
 
-    private fun squareName(sq: Square): String = sq.value().lowercase()
+    private fun gray(p: Int): Float =
+        Color.red(p) * 0.299f + Color.green(p) * 0.587f + Color.blue(p) * 0.114f
 
-    private fun squareToBitmapIndex(sq: Square, whiteBottom: Boolean): Int {
+    private fun squareToBitmapIndex(sq: com.github.bhlangonijr.chesslib.Square, whiteBottom: Boolean): Int {
         val name = sq.value().lowercase()
         val file = name[0] - 'a'
         val rank = name[1] - '1'
         return if (whiteBottom) {
-            val row = 7 - rank
-            val col = file
-            row * 8 + col
+            (7 - rank) * 8 + file
         } else {
-            val row = rank
-            val col = 7 - file
-            row * 8 + col
+            rank * 8 + (7 - file)
         }
     }
 }
