@@ -68,7 +68,6 @@ class ScreenCaptureService : Service() {
                 fail("start: ${t.message}")
             }
         } else {
-            // Always call startForeground first so Android doesn't kill the service
             startForeground(NOTIF_ID, notification)
             fail("no result data")
             stopSelf()
@@ -120,8 +119,10 @@ class ScreenCaptureService : Service() {
             try {
                 val bitmap = imageToBitmap(image)
                 if (bitmap != null) {
-                    EngineCoordinator.captureActive = true
-                    EngineCoordinator.statusText = "Capture frame ${bitmap.width}x${bitmap.height}"
+                    if (!EngineCoordinator.captureActive) {
+                        EngineCoordinator.captureActive = true
+                        EngineCoordinator.statusText = "Capture active — waiting for board"
+                    }
                     captureListener?.invoke(bitmap)
                 }
             } catch (t: Throwable) {
