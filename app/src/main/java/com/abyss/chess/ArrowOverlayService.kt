@@ -52,6 +52,13 @@ class ArrowOverlayService : Service() {
                 PixelFormat.TRANSLUCENT
             ).apply {
                 gravity = Gravity.TOP or Gravity.START
+                if (Build.VERSION.SDK_INT >= 28) {
+                    layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                }
+                if (Build.VERSION.SDK_INT >= 30) {
+                    layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                    fitInsetsTypes = 0
+                }
             }
             wm.addView(arrowView, params)
             added = true
@@ -115,7 +122,6 @@ class ArrowOverlayService : Service() {
         private var from: PointF? = null
         private var to: PointF? = null
         private var sqSize: Float = 100f
-        private val loc = IntArray(2)
 
         private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.argb(90, 0, 180, 255)
@@ -142,14 +148,9 @@ class ArrowOverlayService : Service() {
 
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
-            val f0 = from ?: return
-            val t0 = to ?: return
+            val f = from ?: return
+            val t = to ?: return
             val sq = if (sqSize > 0f) sqSize else 100f
-
-            // Convert physical-screen coords (from accessibility) to view-local coords.
-            getLocationOnScreen(loc)
-            val f = PointF(f0.x - loc[0], f0.y - loc[1])
-            val t = PointF(t0.x - loc[0], t0.y - loc[1])
 
             glowPaint.strokeWidth = sq * 0.22f
             paint.strokeWidth = sq * 0.12f
