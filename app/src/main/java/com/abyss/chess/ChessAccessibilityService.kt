@@ -13,14 +13,20 @@ class ChessAccessibilityService : AccessibilityService() {
     private val parsing = AtomicBoolean(false)
     private val executor = Executors.newSingleThreadExecutor()
     @Volatile private var lastParseMs = 0L
+    @Volatile var active: Boolean = false
+        private set
+
+    fun setActive(v: Boolean) { active = v }
 
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
+        active = EngineCoordinator.isStarted()
         EngineCoordinator.statusText = "Accessibility connected"
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (!active) return
         if (event == null) return
         val pkg = event.packageName?.toString() ?: return
         if (pkg != "com.chess") return
