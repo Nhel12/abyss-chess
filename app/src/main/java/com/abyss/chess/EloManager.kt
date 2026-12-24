@@ -9,6 +9,16 @@ object EloManager {
     @Volatile var antiMiss: Boolean = true
     @Volatile var humanizer: Boolean = true
 
+    // Compatibility wrapper for older callers.
+    fun configure(engine: ChessEngine, elo: Int) {
+        engine.configureStrength(elo, skillFromElo(elo), 1)
+    }
+
+    // Compatibility wrapper for old 4-argument calls.
+    fun pickMove(engine: ChessEngine, fen: String, elo: Int, depth: Int): String {
+        return pickMove(engine, fen, elo, depth, 500)
+    }
+
     private fun skillFromElo(elo: Int): Int = when {
         elo >= 2600 -> 20
         elo >= 2200 -> 18
@@ -20,23 +30,35 @@ object EloManager {
         else -> 0
     }
 
-    fun pickMove(engine: ChessEngine, fen: String, elo: Int, depth: Int, thinkMs: Int): String {
+    fun pickMove(
+        engine: ChessEngine,
+        fen: String,
+        elo: Int,
+        depth: Int,
+        thinkMs: Int
+    ): String {
         val n = if (humanizer || antiBlunder || antiMiss) 4 else 1
         engine.configureStrength(elo, skillFromElo(elo), n)
 
         val jitter = if (humanizer && thinkMs > 0) {
             val factor = 0.65 + Random.nextDouble() * 0.70
             (thinkMs * factor).toInt().coerceIn(50, 5000)
-        } else thinkMs
+        } else {
+            thinkMs
+        }
 
         val candidates = try {
             engine.getCandidates(fen, depth, jitter, n)
         } catch (_: Throwable) {
             emptyList()
         }
+
         if (candidates.isEmpty()) {
-            val best = try { engine.getBestMove(fen, depth, jitter) } catch (_: Throwable) { "" }
-            return best
+            return try {
+                engine.getBestMove(fen, depth, jitter)
+            } catch (_: Throwable) {
+                ""
+            }
         }
 
         val top = candidates[0]
@@ -46,8 +68,8 @@ object EloManager {
         if (antiMiss && mateLine != null) return mateLine.uci
 
         val winning = bestCp >= 600
-
         val eloFactor = ((3000 - elo).coerceIn(0, 3000)) / 3000.0
+
         var blunderChance = when {
             elo >= 2400 -> 0.00
             elo >= 2000 -> 0.01 * eloFactor
@@ -56,16 +78,23 @@ object EloManager {
             elo >= 800 -> 0.14 * eloFactor
             else -> 0.25 * eloFactor
         }
+
         if (antiBlunder || winning) blunderChance = 0.0
 
         val pick = when {
             blunderChance > 0 && Random.nextDouble() < blunderChance -> {
-                if (candidates.size > 2) candidates[1 + Random.nextInt(candidates.size - 1)].uci
-                else randomLegal(fen) ?: top.uci
+                if (candidates.size > 2) {
+                    candidates[1 + Random.nextInt(candidates.size - 1)].uci
+                } else {
+                    randomLegal(fen) ?: top.uci
+                }
             }
-            humanizer && candidates.size >= 2 && Random.nextDouble() < (0.06 + 0.18 * eloFactor) -> {
+
+            humanizer && candidates.size >= 2 &&
+                    Random.nextDouble() < (0.06 + 0.18 * eloFactor) -> {
                 candidates[1].uci
             }
+
             else -> top.uci
         }
 
@@ -74,22 +103,31 @@ object EloManager {
 
     private fun randomLegal(fen: String): String? {
         return try {
-            val b = Board(); b.loadFromFen(fen)
+            val b = Board()
+            b.loadFromFen(fen)
             val legal = b.legalMoves()
-            if (legal.isEmpty()) null
-            else {
+            if (legal.isEmpty()) {
+                null
+            } else {
                 val mv = legal[Random.nextInt(legal.size)]
                 mv.from.value().lowercase() + mv.to.value().lowercase()
             }
-        } catch (_: Throwable) { null }
+        } catch (_: Throwable) {
+            null
+        }
     }
 
     private fun isLegal(fen: String, uci: String): Boolean {
         if (uci.length < 4) return false
         return try {
-            val b = Board(); b.loadFromFen(fen)
+            val b = Board()
+            b.loadFromFen(fen)
             val want = uci.substring(0, 4).lowercase()
-            b.legalMoves().any { it.from.value().lowercase() + it.to.value().lowercase() == want }
-        } catch (_: Throwable) { false }
+            b.legalMoves().any {
+                it.from.value().lowercase() + it.to.value().lowercase() == want
+            }
+        } catch (_: Throwable) {
+            false
+        }
     }
 }
