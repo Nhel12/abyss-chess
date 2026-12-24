@@ -31,24 +31,14 @@ class ControlOverlayService : Service() {
     private var statusText: TextView? = null
     private var startBtn: Button? = null
 
-    private var wasCaptureActive = false
-    private var autoCollapsedOnce = false
-
     private val handler = Handler(Looper.getMainLooper())
     private val statusUpdater = object : Runnable {
         override fun run() {
             val capture = if (EngineCoordinator.captureActive) "ON" else "OFF"
             val learned = if (EngineCoordinator.isLearned()) "yes" else "no"
-            statusText?.text = "Status: ${EngineCoordinator.statusText}\nCapture: $capture | Learned: $learned"
-            startBtn?.text = if (EngineCoordinator.isStarted()) "Stop Engine" else "Start Engine"
-
-            if (EngineCoordinator.captureActive && !wasCaptureActive && !autoCollapsedOnce) {
-                autoCollapsedOnce = true
-                minimize()
-            }
-            wasCaptureActive = EngineCoordinator.captureActive
-
-            handler.postDelayed(this, 700)
+            statusText?.text = "${EngineCoordinator.statusText}\nCap:$capture Lrn:$learned"
+            startBtn?.text = if (EngineCoordinator.isStarted()) "STOP" else "START"
+            handler.postDelayed(this, 600)
         }
     }
 
@@ -80,7 +70,7 @@ class ControlOverlayService : Service() {
         root!!.addView(collapsedView)
 
         params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
+            dp(300),
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
@@ -88,62 +78,59 @@ class ControlOverlayService : Service() {
                     or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.TOP or Gravity.START
-            x = dp(12)
-            y = dp(40)
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            x = 0
+            y = 0
         }
     }
 
     private fun buildExpanded(): LinearLayout {
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(12), dp(10), dp(12), dp(10))
+            setPadding(dp(8), dp(4), dp(8), dp(4))
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#E6101820"))
-                cornerRadius = dp(14).toFloat()
+                setColor(Color.parseColor("#E6080E14"))
+                cornerRadius = dp(10).toFloat()
                 setStroke(dp(1), Color.parseColor("#6600FFAA"))
             }
         }
 
+        // header row: title + minimize
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-
         val title = TextView(this).apply {
             text = "abyss-chess"
             setTextColor(Color.WHITE)
-            textSize = 15f
+            textSize = 12f
             setTypeface(typeface, Typeface.BOLD)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
-
         val minBtn = Button(this).apply {
             text = "–"
-            textSize = 14f
+            textSize = 11f
+            setPadding(dp(10), 0, dp(10), 0)
             setOnClickListener { minimize() }
         }
-
         header.addView(title)
         header.addView(minBtn)
 
-        val dragTouch = View.OnTouchListener { _, event -> handleDrag(event) }
-        header.setOnTouchListener(dragTouch)
-        title.setOnTouchListener(dragTouch)
-
+        // status line (small)
         statusText = TextView(this).apply {
-            text = "Status: Idle\nCapture: OFF | Learned: no"
+            text = "Idle"
             setTextColor(Color.parseColor("#AAAAAA"))
-            textSize = 11f
-            setPadding(0, dp(2), 0, dp(4))
+            textSize = 9f
+            maxLines = 2
+            setPadding(0, dp(2), 0, dp(2))
         }
 
+        // ELO row inline
         eloLabel = TextView(this).apply {
-            text = "Strength: ${EngineCoordinator.targetElo} ELO"
+            text = "ELO ${EngineCoordinator.targetElo}"
             setTextColor(Color.parseColor("#7CFF7C"))
-            textSize = 12f
+            textSize = 10f
         }
-
         val eloSlider = SeekBar(this).apply {
             max = 2900
             progress = (EngineCoordinator.targetElo - 100).coerceIn(0, 2900)
@@ -151,19 +138,25 @@ class ControlOverlayService : Service() {
                 override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
                     val elo = p + 100
                     EngineCoordinator.targetElo = elo
-                    eloLabel?.text = "Strength: $elo ELO"
+                    eloLabel?.text = "ELO $elo"
                 }
                 override fun onStartTrackingTouch(sb: SeekBar?) {}
                 override fun onStopTrackingTouch(sb: SeekBar?) {}
             })
         }
-
-        depthLabel = TextView(this).apply {
-            text = "Depth: ${EngineCoordinator.depth}"
-            setTextColor(Color.parseColor("#7CFF7C"))
-            textSize = 12f
+        val eloRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
         }
+        eloRow.addView(eloLabel, LinearLayout.LayoutParams(dp(52), LinearLayout.LayoutParams.WRAP_CONTENT))
+        eloRow.addView(eloSlider, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
 
+        // Depth row inline
+        depthLabel = TextView(this).apply {
+            text = "D ${EngineCoordinator.depth}"
+            setTextColor(Color.parseColor("#7CFF7C"))
+            textSize = 10f
+        }
         val depthSlider = SeekBar(this).apply {
             max = 18
             progress = (EngineCoordinator.depth - 2).coerceIn(0, 18)
@@ -171,24 +164,33 @@ class ControlOverlayService : Service() {
                 override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
                     val d = p + 2
                     EngineCoordinator.depth = d
-                    depthLabel?.text = "Depth: $d"
+                    depthLabel?.text = "D $d"
                 }
                 override fun onStartTrackingTouch(sb: SeekBar?) {}
                 override fun onStopTrackingTouch(sb: SeekBar?) {}
             })
         }
+        val depthRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        depthRow.addView(depthLabel, LinearLayout.LayoutParams(dp(52), LinearLayout.LayoutParams.WRAP_CONTENT))
+        depthRow.addView(depthSlider, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
 
+        // button row
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
 
         startBtn = Button(this).apply {
-            text = if (EngineCoordinator.isStarted()) "Stop Engine" else "Start Engine"
+            text = if (EngineCoordinator.isStarted()) "STOP" else "START"
+            textSize = 10f
+            setPadding(dp(6), 0, dp(6), 0)
             setOnClickListener {
                 if (EngineCoordinator.isStarted()) {
                     EngineCoordinator.stop()
-                    text = "Start Engine"
+                    text = "START"
                 } else {
                     if (EngineCoordinator.ensureStarted(this@ControlOverlayService)) {
-                        text = "Stop Engine"
+                        text = "STOP"
                         if (!EngineCoordinator.captureActive) {
                             val i = Intent(this@ControlOverlayService, MainActivity::class.java)
                                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -201,25 +203,28 @@ class ControlOverlayService : Service() {
         }
 
         val resetBtn = Button(this).apply {
-            text = "Reset"
+            text = "RESET"
+            textSize = 10f
+            setPadding(dp(6), 0, dp(6), 0)
             setOnClickListener { EngineCoordinator.resetLearning() }
         }
 
         val hideBtn = Button(this).apply {
-            text = "Hide"
+            text = "HIDE"
+            textSize = 10f
+            setPadding(dp(6), 0, dp(6), 0)
             setOnClickListener { stopSelf() }
         }
 
-        row.addView(startBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        row.addView(resetBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        row.addView(hideBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        val lp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        row.addView(startBtn, lp)
+        row.addView(resetBtn, lp)
+        row.addView(hideBtn, lp)
 
         panel.addView(header)
         panel.addView(statusText)
-        panel.addView(eloLabel)
-        panel.addView(eloSlider)
-        panel.addView(depthLabel)
-        panel.addView(depthSlider)
+        panel.addView(eloRow)
+        panel.addView(depthRow)
         panel.addView(row)
         return panel
     }
@@ -227,13 +232,13 @@ class ControlOverlayService : Service() {
     private fun buildCollapsed(): View {
         return TextView(this).apply {
             text = "♞"
-            textSize = 22f
+            textSize = 18f
             setTextColor(Color.parseColor("#7CFF7C"))
             setGravity(Gravity.CENTER)
-            setPadding(dp(12), dp(8), dp(12), dp(8))
+            setPadding(dp(10), dp(6), dp(10), dp(6))
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#E6101820"))
-                cornerRadius = dp(28).toFloat()
+                setColor(Color.parseColor("#E6080E14"))
+                cornerRadius = dp(24).toFloat()
                 setStroke(dp(1), Color.parseColor("#8800FFAA"))
             }
             setOnClickListener { expand() }
@@ -271,20 +276,21 @@ class ControlOverlayService : Service() {
     private fun minimize() {
         expandedView?.visibility = View.GONE
         collapsedView?.visibility = View.VISIBLE
-        EngineCoordinator.panelExpanded = false
+        params?.width = WindowManager.LayoutParams.WRAP_CONTENT
+        params?.let { runCatching { wm.updateViewLayout(root, it) } }
     }
 
     private fun expand() {
         expandedView?.visibility = View.VISIBLE
         collapsedView?.visibility = View.GONE
-        EngineCoordinator.panelExpanded = true
+        params?.width = dp(300)
+        params?.let { runCatching { wm.updateViewLayout(root, it) } }
     }
 
     override fun onDestroy() {
         handler.removeCallbacks(statusUpdater)
         root?.let { runCatching { wm.removeView(it) } }
         root = null
-        EngineCoordinator.panelExpanded = false
         super.onDestroy()
     }
 }
