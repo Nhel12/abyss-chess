@@ -24,6 +24,7 @@ object EngineCoordinator {
     @Volatile var autoAnalysis: Boolean = true
     @Volatile var paused: Boolean = false
     @Volatile var captureActive: Boolean = false
+    @Volatile var panelExpanded: Boolean = true
 
     private var lastPlacement: String? = null
     private var lastFen: String? = null
@@ -94,19 +95,10 @@ object EngineCoordinator {
                 }
 
                 val raw = cls.classifyBoard(board)
+                updateTurn(raw)
 
                 var pieceCount = 0
                 for (ch in raw) if (ch.isLetter()) pieceCount++
-
-                if (pieceCount < 20) {
-                    cachedRect = null
-                    val colorStr = if (userIsWhite) "W" else "B"
-                    statusText = "Read $pieceCount pieces — collapse panel, check board | color=$colorStr"
-                    ArrowOverlayService.instance?.clearArrow()
-                    return@launch
-                }
-
-                updateTurn(raw)
 
                 if (autoColor) {
                     val detected = detectUserWhite(raw)
@@ -114,6 +106,13 @@ object EngineCoordinator {
                 }
 
                 val base = "pieces=$pieceCount | color=${if (userIsWhite) "W" else "B"} | turn=${if (isMyTurn()) "YOU" else "OPP"}"
+
+                if (pieceCount < 6) {
+                    cachedRect = null
+                    statusText = "Read $pieceCount pieces — keep panel off board | $base"
+                    ArrowOverlayService.instance?.clearArrow()
+                    return@launch
+                }
 
                 val placement = if (userIsWhite) raw else rotate180(raw)
                 val fen = FenBuilder.build(placement, sideToMoveWhite)
