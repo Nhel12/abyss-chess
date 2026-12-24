@@ -28,7 +28,6 @@ object EngineCoordinator {
 
     private var lastFen: String? = null
     private var cachedRect: Rect? = null
-    private var colorLocked: Boolean = false
 
     @Volatile var statusText: String = "Idle"
 
@@ -51,7 +50,6 @@ object EngineCoordinator {
         started = false
         cachedRect = null
         MoveTracker.reset()
-        colorLocked = false
         statusText = "Stopped"
     }
 
@@ -59,8 +57,13 @@ object EngineCoordinator {
         MoveTracker.reset()
         lastFen = null
         cachedRect = null
-        colorLocked = false
         statusText = "Reset — start new game"
+    }
+
+    fun toggleColor() {
+        userIsWhite = !userIsWhite
+        autoColor = false
+        statusText = "Color manual: ${if (userIsWhite) "W" else "B"}"
     }
 
     fun isStarted(): Boolean = started
@@ -77,19 +80,20 @@ object EngineCoordinator {
         busy.set(true)
         CoroutineScope(Dispatchers.Default).launch {
             try {
-                val tokens = MoveOcrReader.readMoves(screen)
-                val changed = MoveTracker.applyTokens(tokens)
-
                 val rect = cachedRect ?: BoardDetector.detect(screen).also { cachedRect = it }
                 val board = cropBoard(screen, rect)
 
-                if (autoColor && !colorLocked && board != null) {
-                    val detected = detectUserWhiteByLuma(board)
-                    if (detected != null) {
-                        userIsWhite = detected
-                        colorLocked = true
-                    }
+                val whiteBottom = if (board != null) detectWhiteBottom(board) else userIsWhite
+                if (autoColor && whiteBottom != null) {
+                    userIsWhite = whiteBottom
                 }
+
+                val tokens = MoveOcrReader.readMoves(screen)
+                val changed = MoveTracker.applyTokens(
+                    tokens,
+                    board,
+                    whiteBottom ?: userIsWhite
+                )
 
                 val moves = MoveTracker.moveCount()
                 val myTurn = MoveTracker.sideToMoveWhite() == userIsWhite
@@ -142,7 +146,7 @@ object EngineCoordinator {
         }
     }
 
-    private fun detectUserWhiteByLuma(board: Bitmap): Boolean? {
+    private fun detectWhiteBottom(board: Bitmap): Boolean? {
         val sq = board.width / 8
         if (sq <= 0) return null
 
