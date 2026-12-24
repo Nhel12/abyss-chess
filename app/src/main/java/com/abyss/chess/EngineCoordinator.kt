@@ -30,20 +30,26 @@ object EngineCoordinator {
     private var lastMove: String? = null
     private var lastPlacement: Map<String, Char>? = null
     private var lastSideToMove: Boolean? = null
+    @Volatile private var pendingState: BoardState? = null
+    @Volatile private var pendingContext: Context? = null
 
     fun ensureStarted(context: Context): Boolean {
-        startOverlayService(context)
+        val app = context.applicationContext
+        startOverlayService(app)
         if (engineReady.get()) return true
         if (!engineStarting.compareAndSet(false, true)) return false
 
         statusText = "Starting engine..."
-        val app = context.applicationContext
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 engine.start(app.applicationInfo.nativeLibraryDir)
                 engineReady.set(true)
-                statusText = if (ChessAccessibilityService.isEnabled(app)) "Accessibility ready"
-                else "Enable Accessibility"
+                statusText = if (ChessAccessibilityService.isEnabled(app)) "Accessibility ready" else "Enable Accessibility"
+                val ps = pendingState
+                if (ps != null) {
+                    pendingState = null
+                    onBoardState(ps, app, force = true)
+                }
             } catch (t: Throwable) {
                 engineReady.set(false)
                 statusText = "Engine failed: ${t.message}"
@@ -70,6 +76,7 @@ object EngineCoordinator {
         lastMove = null
         lastPlacement = null
         lastSideToMove = null
+        pendingState = null
         statusText = "Stopped"
     }
 
@@ -90,15 +97,16 @@ object EngineCoordinator {
     fun isStarted(): Boolean = engineReady.get()
     fun isLearned(): Boolean = true
 
-    fun onBoardState(state: BoardState, context: Context) {
+    fun onBoardState(state: BoardState, context: Context, force: Boolean = false) {
         if (state.signature.startsWith("diag|")) {
             statusText = "A11Y: ${state.signature.removePrefix("diag|")}"
             return
         }
 
         if (!engineReady.get()) {
+            pendingState = state
+            pendingContext = context.applicationContext
             ensureStarted(context)
-            statusText = "Starting engine..."
             return
         }
 
@@ -161,18 +169,12 @@ object EngineCoordinator {
     private fun drawArrowWithRetry(context: Context, fromPt: PointF, toPt: PointF, sqSize: Float) {
         startOverlayService(context)
         val svc = ArrowOverlayService.instance
-        if (svc != null) {
-            svc.setArrow(fromPt, toPt, sqSize)
-            return
-        }
+        if (svc != null) { svc.setArrow(fromPt, toPt, sqSize); return }
         CoroutineScope(Dispatchers.Default).launch {
             repeat(15) {
                 delay(200)
                 val s = ArrowOverlayService.instance
-                if (s != null) {
-                    s.setArrow(fromPt, toPt, sqSize)
-                    return@launch
-                }
+                if (s != null) { s.setArrow(fromPt, toPt, sqSize); return@launch }
             }
         }
     }
@@ -181,13 +183,11 @@ object EngineCoordinator {
         val prev = lastPlacement
         val prevSide = lastSideToMove
         lastPlacement = state.placement
-
         if (prev == null || prev == state.placement) {
             val s = prevSide ?: state.sideToMove
             lastSideToMove = s
             return s
         }
-
         var movedWhite = false
         var movedBlack = false
         val allKeys = prev.keys + state.placement.keys
@@ -198,7 +198,6 @@ object EngineCoordinator {
                 if (new.isUpperCase()) movedWhite = true else movedBlack = true
             }
         }
-
         val side = when {
             movedWhite && !movedBlack -> false
             movedBlack && !movedWhite -> true
