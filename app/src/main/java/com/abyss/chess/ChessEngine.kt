@@ -6,69 +6,94 @@ import java.io.File
 import java.io.InputStreamReader
 import java.io.OutputStreamWriter
 
-data class Candidate(val move: String, val eval: Int)
-
 class ChessEngine {
-
     private var process: Process? = null
-    private var writer: BufferedWriter? = null
     private var reader: BufferedReader? = null
+    private var writer: BufferedWriter? = null
 
-    fun start(nativeLibDir: String) {
-        val bin = File(nativeLibDir, "libstockfish.so")
-        check(bin.exists()) { "Stockfish binary missing: ${bin.absolutePath}" }
-        process = ProcessBuilder(bin.absolutePath)
-            .redirectErrorStream(true)
-            .start()
-        writer = BufferedWriter(OutputStreamWriter(process!!.outputStream))
-        reader = BufferedReader(InputStreamReader(process!!.inputStream))
+    @Synchronized
+    fun start(nativeLibraryDir: String) {
+        if (process != null && process!!.isAlive) return
+        val bin = File(nativeLibraryDir, "libstockfish.so")
+        val pb = ProcessBuilder(bin.absolutePath)
+        pb.redirectErrorStream(true)
+        val p = pb.start()
+        process = p
+        reader = BufferedReader(InputStreamReader(p.inputStream))
+        writer = BufferedWriter(OutputStreamWriter(p.outputStream))
         send("uci")
-        waitFor("uciok")
+        waitFor("uciok", 3000)
         send("isready")
-        waitFor("readyok")
+        waitFor("readyok", 3000)
     }
 
+    @Synchronized
     fun send(cmd: String) {
-        writer?.apply { write(cmd); newLine(); flush() }
+        try {
+            writer?.write(cmd)
+            writer?.write("\n")
+            writer?.flush()
+        } catch (_: Throwable) {}
     }
 
-    private fun waitFor(prefix: String): List<String> {
-        val out = mutableListOf<String>()
-        val r = reader ?: return out
-        while (true) {
-            val line = r.readLine() ?: break
-            out.add(line)
-            if (line.startsWith(prefix)) break
+    private fun waitFor(token: String, timeoutMs: Long) {
+        val r = reader ?: return
+        val end = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < end) {
+            val line = try { r.readLine() } catch (_: Throwable) { null } ?: break
+            if (line.contains(token)) return
         }
-        return out
     }
 
+    @Synchronized
     fun getBestMove(fen: String, depth: Int): String {
-        send("position fen $fen")
-        send("go depth $depth")
-        val lines = waitFor("bestmove")
-        val bm = lines.lastOrNull { it.startsWith("bestmove") } ?: return ""
-        return bm.split(" ").getOrNull(1) ?: ""
+        return getBestMove(fen, depth, 0)
     }
 
-    fun getCandidates(fen: String, depth: Int, multiPv: Int): List<Candidate> {
-        send("setoption name MultiPV value $multiPv")
+    @Synchronized
+    fun getBestMove(fen: String, depth: Int, movetimeMs: Int): String {
+        val r = reader
+        val p = process
+        if (r == null || p == null || !p.isAlive) return ""
+        send("stop")
         send("position fen $fen")
-        send("go depth $depth")
-        val lines = waitFor("bestmove")
-        val candidates = mutableMapOf<Int, Candidate>()
-        for (line in lines) {
-            if (!line.startsWith("info") || !line.contains(" multipv ")) continue
-            val mp = Regex("multipv (\\d+)").find(line)?.groupValues?.get(1)?.toIntOrNull() ?: continue
-            val cp = Regex("score cp (-?\\d+)").find(line)?.groupValues?.get(1)?.toIntOrNull() ?: 0
-            val pv = Regex(" pv (\\S+)").find(line)?.groupValues?.get(1) ?: continue
-            candidates[mp] = Candidate(pv, cp)
+        val d = depth.coerceIn(2, 24)
+        val goCmd = if (movetimeMs > 0) "go depth $d movetime $movetimeMs" else "go depth $d"
+        send(goCmd)
+        val deadline = System.currentTimeMillis() + (if (movetimeMs > 0) movetimeMs.toLong() + 2500L else 15000L)
+        while (System.currentTimeMillis() < deadline) {
+            val line = try { r.readLine() } catch (_: Throwable) { null } ?: break
+            if (line.startsWith("bestmove")) {
+                val parts = line.split(" ")
+                return parts.getOrNull(1)?.trim()?.lowercase() ?: ""
+            }
         }
-        return candidates.values.sortedByDescending { it.eval }
+        send("stop")
+        return ""
     }
 
+    @Synchronized
+    fun configureLimitStrength(elo: Int, skill: Int) {
+        if (elo >= 1320) {
+            send("setoption name UCI_LimitStrength value true")
+            send("setoption name UCI_Elo value ${elo.coerceIn(1320, 3190)}")
+            send("setoption name Skill Level value 20")
+        } else {
+            send("setoption name UCI_LimitStrength value false")
+            send("setoption name Skill Level value ${skill.coerceIn(0, 20)}")
+        }
+        send("isready")
+        waitFor("readyok", 1500)
+    }
+
+    @Synchronized
     fun stop() {
-        try { send("quit") } catch (_: Exception) {}
-        try { process?.destroy() } catch (_: Exception) {}
+        try { send("quit") } catch (_: Throwable) {}
+        runCatching { writer?.close() }
+        runCatching { reader?.close() }
+        runCatching { process?.destroy() }
+        writer = null
+        reader = null
+        process = null
     }
 }
