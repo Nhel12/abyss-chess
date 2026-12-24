@@ -38,19 +38,27 @@ object EngineCoordinator {
         runCatching { app.stopService(Intent(app, ScreenCaptureService::class.java)) }
         captureActive = false
         startOverlayService(app)
+
         if (engineReady.get()) {
             ChessAccessibilityService.instance?.setActive(true)
             return true
         }
+
         if (!engineStarting.compareAndSet(false, true)) return false
         paused = false
         statusText = "Starting engine..."
+
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 engine.start(app.applicationInfo.nativeLibraryDir)
                 engineReady.set(true)
                 ChessAccessibilityService.instance?.setActive(true)
-                statusText = if (ChessAccessibilityService.isEnabled(app)) "Accessibility ready" else "Enable Accessibility"
+                statusText = if (ChessAccessibilityService.isEnabled(app)) {
+                    "Accessibility ready"
+                } else {
+                    "Enable Accessibility"
+                }
+
                 val ps = pendingState
                 if (ps != null) {
                     pendingState = null
@@ -99,8 +107,18 @@ object EngineCoordinator {
         statusText = "Reset"
     }
 
+    // Compatibility wrapper.
+    fun toggleColor() {
+        userIsWhite = !userIsWhite
+        autoColor = false
+        statusText = "Color manual: ${if (userIsWhite) "W" else "B"}"
+    }
+
     fun toggleArrow(context: Context) {
-        ArrowOverlayRenderer.setEnabled(context.applicationContext, !ArrowOverlayRenderer.enabled)
+        ArrowOverlayRenderer.setEnabled(
+            context.applicationContext,
+            !ArrowOverlayRenderer.enabled
+        )
         statusText = "Arrow: ${if (ArrowOverlayRenderer.enabled) "ON" else "OFF"}"
     }
 
@@ -138,12 +156,16 @@ object EngineCoordinator {
 
         if (busy.get()) return
         busy.set(true)
+
         val appContext = context.applicationContext
         CoroutineScope(Dispatchers.Default).launch {
             try {
-                val myTurn = (sideWhite == playerWhite)
+                val myTurn = sideWhite == playerWhite
                 val arr = if (ArrowOverlayRenderer.isReady()) "ok" else "no"
-                val base = "color=${if (playerWhite) "W" else "B"} | turn=${if (myTurn) "YOU" else "OPP"} | pieces=${state.placement.size} | arr=$arr"
+                val base =
+                    "color=${if (playerWhite) "W" else "B"} | " +
+                    "turn=${if (myTurn) "YOU" else "OPP"} | " +
+                    "pieces=${state.placement.size} | arr=$arr"
 
                 if (!myTurn) {
                     statusText = "Opponent's turn | $base"
@@ -157,13 +179,22 @@ object EngineCoordinator {
 
                 val fen = state.fen
                 var move = lastMove
+
                 if (fen != lastFen || move == null || arrowCleared) {
                     statusText = "Thinking... | $base"
-                    val computed = EloManager.pickMove(engine, fen, targetElo, depth, thinkMs)
+                    val computed = EloManager.pickMove(
+                        engine,
+                        fen,
+                        targetElo,
+                        depth,
+                        thinkMs
+                    )
+
                     if (!isLegalUci(fen, computed)) {
                         statusText = "No legal move | $base"
                         return@launch
                     }
+
                     lastFen = fen
                     lastMove = computed
                     move = computed
@@ -173,13 +204,20 @@ object EngineCoordinator {
                 val toSq = move.substring(2, 4)
                 val fromRect = state.squareRects[fromSq]
                 val toRect = state.squareRects[toSq]
+
                 if (fromRect == null || toRect == null) {
                     statusText = "No rect $fromSq/$toSq | $base"
                     return@launch
                 }
 
-                val fromPt = PointF(fromRect.exactCenterX(), fromRect.exactCenterY())
-                val toPt = PointF(toRect.exactCenterX(), toRect.exactCenterY())
+                val fromPt = PointF(
+                    fromRect.exactCenterX(),
+                    fromRect.exactCenterY()
+                )
+                val toPt = PointF(
+                    toRect.exactCenterX(),
+                    toRect.exactCenterY()
+                )
                 val sqSize = fromRect.width().toFloat()
 
                 ArrowOverlayRenderer.setArrow(appContext, fromPt, toPt, sqSize)
@@ -199,7 +237,9 @@ object EngineCoordinator {
             val b = Board()
             b.loadFromFen(fen)
             val want = uci.substring(0, 4).lowercase()
-            b.legalMoves().any { it.from.value().lowercase() + it.to.value().lowercase() == want }
+            b.legalMoves().any {
+                it.from.value().lowercase() + it.to.value().lowercase() == want
+            }
         } catch (_: Throwable) {
             false
         }
@@ -209,14 +249,17 @@ object EngineCoordinator {
         val prev = lastPlacement
         val prevSide = lastSideToMove
         lastPlacement = state.placement
+
         if (prev == null || prev == state.placement) {
             val s = prevSide ?: state.sideToMove
             lastSideToMove = s
             return s
         }
+
         var movedWhite = false
         var movedBlack = false
         val allKeys = prev.keys + state.placement.keys
+
         for (sq in allKeys) {
             val old = prev[sq]
             val new = state.placement[sq]
@@ -224,11 +267,13 @@ object EngineCoordinator {
                 if (new.isUpperCase()) movedWhite = true else movedBlack = true
             }
         }
+
         val side = when {
             movedWhite && !movedBlack -> false
             movedBlack && !movedWhite -> true
             else -> state.sideToMove
         }
+
         lastSideToMove = side
         return side
     }
