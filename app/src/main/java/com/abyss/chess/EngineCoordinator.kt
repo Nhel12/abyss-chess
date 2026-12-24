@@ -92,7 +92,7 @@ object EngineCoordinator {
     fun isStarted(): Boolean = engineReady.get()
     fun isLearned(): Boolean = true
 
-    fun onBoardState(state: BoardState, context: Context) {
+    fun onBoardState(state: BoardState, context: Context, force: Boolean = false) {
         if (state.signature.startsWith("diag|")) {
             statusText = "A11Y: ${state.signature.removePrefix("diag|")}"
             return
