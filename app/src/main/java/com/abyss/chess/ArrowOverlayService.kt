@@ -1,14 +1,19 @@
 package com.abyss.chess
 
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.PointF
 import android.graphics.Rect
+import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
@@ -31,6 +36,10 @@ class ArrowOverlayService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        instance = this
+        try {
+            startAsForeground()
+        } catch (_: Throwable) {}
         try {
             wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
             arrowView = ArrowView(this)
@@ -53,11 +62,40 @@ class ArrowOverlayService : Service() {
         }
     }
 
+    private fun startAsForeground() {
+        val channelId = "abyss_arrow"
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            val ch = NotificationChannel(channelId, "Abyss Arrow", NotificationManager.IMPORTANCE_LOW)
+            nm.createNotificationChannel(ch)
+        }
+        val notif: Notification = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Notification.Builder(this, channelId)
+                .setSmallIcon(android.R.drawable.ic_dialog_info)
+                .setContentTitle("Abyss Chess")
+                .setContentText("Arrow overlay running")
+                .build()
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(this)
+                .setSmallIcon(android.R.drawable.ic_dialog_info)
+                .setContentTitle("Abyss Chess")
+                .setContentText("Arrow overlay running")
+                .build()
+        }
+        if (Build.VERSION.SDK_INT >= 34) {
+            startForeground(1001, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        } else {
+            startForeground(1001, notif)
+        }
+    }
+
     override fun onDestroy() {
         if (added && arrowView != null) {
             runCatching { wm.removeView(arrowView) }
         }
         added = false
+        if (instance === this) instance = null
         super.onDestroy()
     }
 
@@ -67,6 +105,8 @@ class ArrowOverlayService : Service() {
             arrowView?.invalidate()
         }
     }
+
+    fun setDebugRect(rect: Rect?) {}
 
     fun setStatus(text: String) {}
 
@@ -83,20 +123,20 @@ class ArrowOverlayService : Service() {
         private var sqSize: Float = 100f
 
         private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(80, 0, 180, 255)
+            color = Color.argb(90, 0, 180, 255)
             style = Paint.Style.STROKE
             strokeCap = Paint.Cap.ROUND
         }
 
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(245, 0, 255, 140)
+            color = Color.argb(255, 0, 255, 140)
             style = Paint.Style.STROKE
             strokeCap = Paint.Cap.ROUND
         }
 
         fun setArrow(f: PointF, t: PointF, sq: Float) {
-            from = f
-            to = t
+            from = PointF(f.x, f.y)
+            to = PointF(t.x, t.y)
             sqSize = sq
         }
 
@@ -111,15 +151,15 @@ class ArrowOverlayService : Service() {
             val t = to ?: return
             val sq = if (sqSize > 0f) sqSize else 100f
 
-            glowPaint.strokeWidth = sq * 0.18f
-            paint.strokeWidth = sq * 0.10f
+            glowPaint.strokeWidth = sq * 0.22f
+            paint.strokeWidth = sq * 0.12f
 
             canvas.drawLine(f.x, f.y, t.x, t.y, glowPaint)
             canvas.drawLine(f.x, f.y, t.x, t.y, paint)
 
             val angle = atan2((t.y - f.y).toDouble(), (t.x - f.x).toDouble())
-            val headLen = sq * 0.34f
-            val spread = PI * 0.82
+            val headLen = sq * 0.40f
+            val spread = PI * 0.80
             val a1 = angle + spread
             val a2 = angle - spread
             val p1 = PointF(
@@ -139,7 +179,7 @@ class ArrowOverlayService : Service() {
     }
 
     companion object {
-        var instance: ArrowOverlayService? = null
+        @Volatile var instance: ArrowOverlayService? = null
             private set
 
         fun squareToScreen(sq: String, boardRect: Rect, flipped: Boolean): PointF {
@@ -157,6 +197,6 @@ class ArrowOverlayService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         instance = this
-        return START_NOT_STICKY
+        return START_STICKY
     }
 }
