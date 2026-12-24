@@ -1,11 +1,9 @@
 package com.abyss.chess
 
 import android.content.Context
-import android.content.Intent
 import android.graphics.PointF
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -31,11 +29,9 @@ object EngineCoordinator {
     private var lastPlacement: Map<String, Char>? = null
     private var lastSideToMove: Boolean? = null
     @Volatile private var pendingState: BoardState? = null
-    @Volatile private var pendingContext: Context? = null
 
     fun ensureStarted(context: Context): Boolean {
         val app = context.applicationContext
-        startOverlayService(app)
         if (engineReady.get()) return true
         if (!engineStarting.compareAndSet(false, true)) return false
 
@@ -48,7 +44,7 @@ object EngineCoordinator {
                 val ps = pendingState
                 if (ps != null) {
                     pendingState = null
-                    onBoardState(ps, app, force = true)
+                    onBoardState(ps, app)
                 }
             } catch (t: Throwable) {
                 engineReady.set(false)
@@ -60,14 +56,6 @@ object EngineCoordinator {
         return false
     }
 
-    private fun startOverlayService(context: Context) {
-        if (ArrowOverlayService.instance != null) return
-        val app = context.applicationContext
-        val intent = Intent(app, ArrowOverlayService::class.java)
-        runCatching { app.startForegroundService(intent) }
-            .recoverCatching { app.startService(intent) }
-    }
-
     fun stop() {
         runCatching { engine.stop() }
         engineReady.set(false)
@@ -77,6 +65,7 @@ object EngineCoordinator {
         lastPlacement = null
         lastSideToMove = null
         pendingState = null
+        ArrowOverlayRenderer.clear()
         statusText = "Stopped"
     }
 
@@ -85,6 +74,7 @@ object EngineCoordinator {
         lastMove = null
         lastPlacement = null
         lastSideToMove = null
+        ArrowOverlayRenderer.clear()
         statusText = "Reset"
     }
 
@@ -94,10 +84,15 @@ object EngineCoordinator {
         statusText = "Color manual: ${if (userIsWhite) "W" else "B"}"
     }
 
+    fun toggleArrow(context: Context) {
+        ArrowOverlayRenderer.setEnabled(context.applicationContext, !ArrowOverlayRenderer.enabled)
+        statusText = "Arrow: ${if (ArrowOverlayRenderer.enabled) "ON" else "OFF"}"
+    }
+
     fun isStarted(): Boolean = engineReady.get()
     fun isLearned(): Boolean = true
 
-    fun onBoardState(state: BoardState, context: Context, force: Boolean = false) {
+    fun onBoardState(state: BoardState, context: Context) {
         if (state.signature.startsWith("diag|")) {
             statusText = "A11Y: ${state.signature.removePrefix("diag|")}"
             return
@@ -105,7 +100,6 @@ object EngineCoordinator {
 
         if (!engineReady.get()) {
             pendingState = state
-            pendingContext = context.applicationContext
             ensureStarted(context)
             return
         }
@@ -119,11 +113,12 @@ object EngineCoordinator {
         CoroutineScope(Dispatchers.Default).launch {
             try {
                 val myTurn = (sideWhite == playerWhite)
-                val base = "color=${if (playerWhite) "W" else "B"} | turn=${if (myTurn) "YOU" else "OPP"} | pieces=${state.placement.size}"
+                val arr = if (ArrowOverlayRenderer.isReady()) "ok" else "no"
+                val base = "color=${if (playerWhite) "W" else "B"} | turn=${if (myTurn) "YOU" else "OPP"} | pieces=${state.placement.size} | arr=$arr"
 
                 if (!myTurn) {
                     statusText = "Opponent's turn | $base"
-                    ArrowOverlayService.instance?.clearArrow()
+                    ArrowOverlayRenderer.clear()
                     lastMove = null
                     return@launch
                 }
@@ -156,25 +151,12 @@ object EngineCoordinator {
                 val toPt = PointF(toRect.exactCenterX(), toRect.exactCenterY())
                 val sqSize = fromRect.width().toFloat()
 
-                drawArrowWithRetry(context, fromPt, toPt, sqSize)
+                ArrowOverlayRenderer.setArrow(context, fromPt, toPt, sqSize)
                 statusText = "Play $fromSq → $toSq | $base"
             } catch (t: Throwable) {
                 statusText = "Err: ${t.message}"
             } finally {
                 busy.set(false)
-            }
-        }
-    }
-
-    private fun drawArrowWithRetry(context: Context, fromPt: PointF, toPt: PointF, sqSize: Float) {
-        startOverlayService(context)
-        val svc = ArrowOverlayService.instance
-        if (svc != null) { svc.setArrow(fromPt, toPt, sqSize); return }
-        CoroutineScope(Dispatchers.Default).launch {
-            repeat(15) {
-                delay(200)
-                val s = ArrowOverlayService.instance
-                if (s != null) { s.setArrow(fromPt, toPt, sqSize); return@launch }
             }
         }
     }
