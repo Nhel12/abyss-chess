@@ -36,10 +36,12 @@ object EngineCoordinator {
     fun ensureStarted(context: Context): Boolean {
         if (started) return true
         return try {
-            classifier = classifier ?: PieceClassifier(context)
+            val cls = classifier ?: PieceClassifier(context)
+            classifier = cls
+            cls.loadCalibration(context)
             engine.start(context.applicationInfo.nativeLibraryDir)
             started = true
-            statusText = "Engine ready"
+            statusText = "Engine ready | calibrated=${cls.isLearned()}"
             true
         } catch (t: Throwable) {
             started = false
@@ -60,6 +62,7 @@ object EngineCoordinator {
         classifier?.reset()
         lastFen = null
         lastPlacement = null
+        cachedRect = null
     }
 
     fun isStarted(): Boolean = started
@@ -68,7 +71,6 @@ object EngineCoordinator {
 
     fun onFrame(context: Context, screen: Bitmap) {
         if (paused) return
-        if (panelExpanded) return
         if (!autoAnalysis) return
         if (!started) {
             if (!ensureStarted(context)) return
@@ -90,7 +92,6 @@ object EngineCoordinator {
                         ArrowOverlayService.instance?.clearArrow()
                         return@launch
                     }
-                    statusText = "Calibrated"
                 }
 
                 val raw = cls.classifyBoard(board)
@@ -104,28 +105,35 @@ object EngineCoordinator {
                     if (detected != null) userIsWhite = detected
                 }
 
+                val base = "pieces=$pieceCount | color=${if (userIsWhite) "W" else "B"} | turn=${if (isMyTurn()) "YOU" else "OPP"}"
+
                 if (pieceCount < 6) {
-                    statusText = "Read $pieceCount pieces — board detected?"
+                    cachedRect = null
+                    statusText = "Read $pieceCount pieces — keep panel off board | $base"
                     ArrowOverlayService.instance?.clearArrow()
                     return@launch
                 }
 
                 val placement = if (userIsWhite) raw else rotate180(raw)
                 val fen = FenBuilder.build(placement, sideToMoveWhite)
-                if (fen == lastFen) return@launch
+
+                if (fen == lastFen) {
+                    statusText = "Waiting | $base"
+                    return@launch
+                }
                 lastFen = fen
 
                 if (!isMyTurn()) {
-                    statusText = "Opponent's turn | pieces=$pieceCount"
+                    statusText = "Opponent's turn | $base"
                     ArrowOverlayService.instance?.clearArrow()
                     return@launch
                 }
 
-                statusText = "Thinking... | pieces=$pieceCount"
+                statusText = "Thinking... | $base"
                 EloManager.configure(engine, targetElo)
                 val move = pickMoveWithTime(fen)
                 if (move.length < 4) {
-                    statusText = "No move | pieces=$pieceCount"
+                    statusText = "No move | $base"
                     return@launch
                 }
 
@@ -136,7 +144,7 @@ object EngineCoordinator {
                 val tPt: PointF = ArrowOverlayService.squareToScreen(to, rect, flipped)
                 ArrowOverlayService.instance?.setArrow(fPt, tPt)
 
-                statusText = "Your turn — $from → $to | pieces=$pieceCount"
+                statusText = "Your turn — $from → $to | $base"
             } catch (t: Throwable) {
                 statusText = "Err: ${t.message}"
             } finally {
