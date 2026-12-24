@@ -40,7 +40,7 @@ object BoardDetector {
             t += step
         }
 
-        if (bestScore < 0.35f) return -1
+        if (bestScore < 0.25f) return -1
 
         var bt = bestTop
         var bs = bestScore
@@ -54,7 +54,7 @@ object BoardDetector {
             }
             tt++
         }
-        return if (bs < 0.35f) -1 else bt
+        return if (bs < 0.25f) -1 else bt
     }
 
     private fun scanHorizontal(screen: Bitmap, side: Int): Int {
@@ -75,7 +75,7 @@ object BoardDetector {
             l += step
         }
 
-        if (bestScore < 0.35f) return -1
+        if (bestScore < 0.25f) return -1
 
         var bl = bestLeft
         var bs = bestScore
@@ -89,7 +89,7 @@ object BoardDetector {
             }
             ll++
         }
-        return if (bs < 0.35f) -1 else bl
+        return if (bs < 0.25f) -1 else bl
     }
 
     private fun fallback(screen: Bitmap): Rect {
