@@ -61,16 +61,14 @@ class ArrowOverlayService : Service() {
         super.onDestroy()
     }
 
-    fun setArrow(from: PointF, to: PointF) {
+    fun setArrow(from: PointF, to: PointF, sqSize: Float) {
         mainHandler.post {
-            arrowView?.setArrow(from, to)
+            arrowView?.setArrow(from, to, sqSize)
             arrowView?.invalidate()
         }
     }
 
-    fun setStatus(text: String) {
-        // no-op — status shown in floating panel only
-    }
+    fun setStatus(text: String) {}
 
     fun clearArrow() {
         mainHandler.post {
@@ -82,24 +80,24 @@ class ArrowOverlayService : Service() {
     class ArrowView(context: Context) : View(context) {
         private var from: PointF? = null
         private var to: PointF? = null
+        private var sqSize: Float = 100f
 
         private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.argb(80, 0, 180, 255)
-            strokeWidth = 30f
             style = Paint.Style.STROKE
             strokeCap = Paint.Cap.ROUND
         }
 
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.argb(245, 0, 255, 140)
-            strokeWidth = 16f
             style = Paint.Style.STROKE
             strokeCap = Paint.Cap.ROUND
         }
 
-        fun setArrow(f: PointF, t: PointF) {
+        fun setArrow(f: PointF, t: PointF, sq: Float) {
             from = f
             to = t
+            sqSize = sq
         }
 
         fun clear() {
@@ -109,19 +107,29 @@ class ArrowOverlayService : Service() {
 
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
-            val f = from
-            val t = to
-            if (f == null || t == null) return
+            val f = from ?: return
+            val t = to ?: return
+            val sq = if (sqSize > 0f) sqSize else 100f
+
+            glowPaint.strokeWidth = sq * 0.18f
+            paint.strokeWidth = sq * 0.10f
 
             canvas.drawLine(f.x, f.y, t.x, t.y, glowPaint)
             canvas.drawLine(f.x, f.y, t.x, t.y, paint)
 
             val angle = atan2((t.y - f.y).toDouble(), (t.x - f.x).toDouble())
-            val arrowLen = 56f
-            val a1 = angle + PI * 0.82
-            val a2 = angle - PI * 0.82
-            val p1 = PointF(t.x + (arrowLen * cos(a1)).toFloat(), t.y + (arrowLen * sin(a1)).toFloat())
-            val p2 = PointF(t.x + (arrowLen * cos(a2)).toFloat(), t.y + (arrowLen * sin(a2)).toFloat())
+            val headLen = sq * 0.34f
+            val spread = PI * 0.82
+            val a1 = angle + spread
+            val a2 = angle - spread
+            val p1 = PointF(
+                t.x + (headLen * cos(a1)).toFloat(),
+                t.y + (headLen * sin(a1)).toFloat()
+            )
+            val p2 = PointF(
+                t.x + (headLen * cos(a2)).toFloat(),
+                t.y + (headLen * sin(a2)).toFloat()
+            )
 
             canvas.drawLine(t.x, t.y, p1.x, p1.y, glowPaint)
             canvas.drawLine(t.x, t.y, p2.x, p2.y, glowPaint)
