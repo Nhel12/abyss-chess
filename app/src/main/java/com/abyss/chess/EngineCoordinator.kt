@@ -1,6 +1,7 @@
 package com.abyss.chess
 
 import android.content.Context
+import android.content.Intent
 import android.graphics.PointF
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -28,23 +29,35 @@ object EngineCoordinator {
     private var lastMove: String? = null
     private var lastPlacement: Map<String, Char>? = null
     private var lastSideToMove: Boolean? = null
+    private var lastProcessedSignature: String? = null
     @Volatile private var pendingState: BoardState? = null
+    @Volatile private var queuedState: BoardState? = null
+    @Volatile private var queuedContext: Context? = null
+    @Volatile private var arrowCleared = true
+    private val retryOnce = AtomicBoolean(false)
 
     fun ensureStarted(context: Context): Boolean {
         val app = context.applicationContext
-        if (engineReady.get()) return true
+        runCatching { app.stopService(Intent(app, ScreenCaptureService::class.java)) }
+        captureActive = false
+        startOverlayService(app)
+        if (engineReady.get()) {
+            ChessAccessibilityService.instance?.setActive(true)
+            return true
+        }
         if (!engineStarting.compareAndSet(false, true)) return false
-
+        paused = false
         statusText = "Starting engine..."
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 engine.start(app.applicationInfo.nativeLibraryDir)
                 engineReady.set(true)
+                ChessAccessibilityService.instance?.setActive(true)
                 statusText = if (ChessAccessibilityService.isEnabled(app)) "Accessibility ready" else "Enable Accessibility"
                 val ps = pendingState
                 if (ps != null) {
                     pendingState = null
-                    onBoardState(ps, app)
+                    onBoardState(ps, app, force = true)
                 }
             } catch (t: Throwable) {
                 engineReady.set(false)
@@ -56,16 +69,31 @@ object EngineCoordinator {
         return false
     }
 
+    private fun startOverlayService(context: Context) {
+        val app = context.applicationContext
+        val intent = Intent(app, ArrowOverlayService::class.java)
+        runCatching { app.startForegroundService(intent) }
+            .recoverCatching { app.startService(intent) }
+    }
+
     fun stop() {
         runCatching { engine.stop() }
         engineReady.set(false)
         engineStarting.set(false)
+        ChessAccessibilityService.instance?.setActive(false)
+        captureActive = false
+        val ctx = ArrowOverlayService.instance?.applicationContext ?: ChessAccessibilityService.instance?.applicationContext
+        if (ctx != null) runCatching { ctx.stopService(Intent(ctx, ScreenCaptureService::class.java)) }
         lastFen = null
         lastMove = null
         lastPlacement = null
         lastSideToMove = null
+        lastProcessedSignature = null
         pendingState = null
+        queuedState = null
+        queuedContext = null
         ArrowOverlayRenderer.clear()
+        arrowCleared = true
         statusText = "Stopped"
     }
 
@@ -74,7 +102,9 @@ object EngineCoordinator {
         lastMove = null
         lastPlacement = null
         lastSideToMove = null
+        lastProcessedSignature = null
         ArrowOverlayRenderer.clear()
+        arrowCleared = true
         statusText = "Reset"
     }
 
@@ -98,9 +128,18 @@ object EngineCoordinator {
             return
         }
 
+        if (!force && state.signature == lastProcessedSignature) return
+        lastProcessedSignature = state.signature
+
         if (!engineReady.get()) {
             pendingState = state
             ensureStarted(context)
+            return
+        }
+
+        if (busy.get()) {
+            queuedState = state
+            queuedContext = context.applicationContext
             return
         }
 
@@ -108,8 +147,9 @@ object EngineCoordinator {
         if (autoColor) userIsWhite = playerWhite
         val sideWhite = inferSideToMove(state)
 
-        if (busy.get()) return
         busy.set(true)
+        retryOnce.set(false)
+        val appContext = context.applicationContext
         CoroutineScope(Dispatchers.Default).launch {
             try {
                 val myTurn = (sideWhite == playerWhite)
@@ -118,7 +158,10 @@ object EngineCoordinator {
 
                 if (!myTurn) {
                     statusText = "Opponent's turn | $base"
-                    ArrowOverlayRenderer.clear()
+                    if (!arrowCleared) {
+                        ArrowOverlayRenderer.clear()
+                        arrowCleared = true
+                    }
                     lastMove = null
                     return@launch
                 }
@@ -151,12 +194,20 @@ object EngineCoordinator {
                 val toPt = PointF(toRect.exactCenterX(), toRect.exactCenterY())
                 val sqSize = fromRect.width().toFloat()
 
-                ArrowOverlayRenderer.setArrow(context, fromPt, toPt, sqSize)
+                ArrowOverlayRenderer.setArrow(appContext, fromPt, toPt, sqSize)
+                arrowCleared = false
                 statusText = "Play $fromSq → $toSq | $base"
             } catch (t: Throwable) {
                 statusText = "Err: ${t.message}"
             } finally {
                 busy.set(false)
+                val q = queuedState
+                if (q != null && retryOnce.compareAndSet(false, true)) {
+                    val qc = queuedContext ?: appContext
+                    queuedState = null
+                    queuedContext = null
+                    onBoardState(q, qc, force = true)
+                }
             }
         }
     }
