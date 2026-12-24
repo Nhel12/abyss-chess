@@ -13,7 +13,6 @@ class ChessAccessibilityService : AccessibilityService() {
     private val parsing = AtomicBoolean(false)
     private val executor = Executors.newSingleThreadExecutor()
     @Volatile private var lastParseMs = 0L
-    @Volatile private var parseTimeMs = 0L
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -30,12 +29,11 @@ class ChessAccessibilityService : AccessibilityService() {
             type != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
 
         val now = System.currentTimeMillis()
-        if (now - lastParseMs < 1500) return
+        if (now - lastParseMs < 2000) return
         if (!parsing.compareAndSet(false, true)) return
         lastParseMs = now
 
         executor.execute {
-            val t0 = System.currentTimeMillis()
             try {
                 val root = rootInActiveWindow ?: return@execute
                 val state = BoardState.fromAccessibility(root) ?: return@execute
@@ -44,7 +42,6 @@ class ChessAccessibilityService : AccessibilityService() {
                 EngineCoordinator.onBoardState(state, this, force = false)
             } catch (_: Throwable) {
             } finally {
-                parseTimeMs = System.currentTimeMillis() - t0
                 parsing.set(false)
             }
         }
@@ -54,6 +51,7 @@ class ChessAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         runCatching { executor.shutdownNow() }
+        if (instance === this) instance = null
         super.onDestroy()
     }
 
