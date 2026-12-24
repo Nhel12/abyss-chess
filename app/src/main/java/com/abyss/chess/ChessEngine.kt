@@ -133,7 +133,7 @@ class ChessEngine {
 
         return best.entries
             .map { Candidate(it.key, it.value) }
-            .sortedByDescending { it.second }
+            .sortedByDescending { it.scoreCp }
     }
 
     @Synchronized
