@@ -46,9 +46,26 @@ class ChessEngine {
     }
 
     @Synchronized
-    fun getBestMove(fen: String, depth: Int): String {
-        return getBestMove(fen, depth, 0)
+    fun setOption(name: String, value: String) {
+        send("setoption name $name value $value")
     }
+
+    @Synchronized
+    fun configureStrength(elo: Int, skill: Int, multiPv: Int) {
+        setOption("MultiPV", multiPv.coerceIn(1, 8).toString())
+        if (elo >= 1320) {
+            setOption("UCI_LimitStrength", "true")
+            setOption("UCI_Elo", elo.coerceIn(1320, 3190).toString())
+            setOption("Skill Level", "20")
+        } else {
+            setOption("UCI_LimitStrength", "false")
+            setOption("Skill Level", skill.coerceIn(0, 20).toString())
+        }
+        send("isready")
+        waitFor("readyok", 1500)
+    }
+
+    data class Candidate(val uci: String, val scoreCp: Int)
 
     @Synchronized
     fun getBestMove(fen: String, depth: Int, movetimeMs: Int): String {
@@ -73,17 +90,33 @@ class ChessEngine {
     }
 
     @Synchronized
-    fun configureLimitStrength(elo: Int, skill: Int) {
-        if (elo >= 1320) {
-            send("setoption name UCI_LimitStrength value true")
-            send("setoption name UCI_Elo value ${elo.coerceIn(1320, 3190)}")
-            send("setoption name Skill Level value 20")
-        } else {
-            send("setoption name UCI_LimitStrength value false")
-            send("setoption name Skill Level value ${skill.coerceIn(0, 20)}")
-        }
+    fun getCandidates(fen: String, depth: Int, movetimeMs: Int, multiPv: Int): List<Candidate> {
+        val r = reader
+        val p = process
+        if (r == null || p == null || !p.isAlive) return emptyList()
+        val n = multiPv.coerceIn(1, 8)
+        setOption("MultiPV", n.toString())
         send("isready")
-        waitFor("readyok", 1500)
+        waitFor("readyok", 1000)
+        send("stop")
+        send("position fen $fen")
+        val d = depth.coerceIn(2, 24)
+        val goCmd = if (movetimeMs > 0) "go depth $d movetime $movetimeMs" else "go depth $d"
+        send(goCmd)
+
+        val best = LinkedHashMap<String, Int>()
+        val deadline = System.currentTimeMillis() + (if (movetimeMs > 0) movetimeMs.toLong() + 3000L else 15000L)
+        val mpv = Regex("""multipv\s+(\d+).*?score\s+cp\s+(-?\d+).*?\bpv\s+([a-h][1-8][a-h][1-8][qrbn]?)""", RegexOption.IGNORE_CASE)
+        while (System.currentTimeMillis() < deadline) {
+            val line = try { r.readLine() } catch (_: Throwable) { null } ?: break
+            if (line.startsWith("bestmove")) break
+            val m = mpv.find(line) ?: continue
+            val idx = m.groupValues[1].toIntOrNull() ?: continue
+            val cp = m.groupValues[2].toIntOrNull() ?: continue
+            val uci = m.groupValues[3].lowercase()
+            if (idx <= n) best.putIfAbsent(uci, cp)
+        }
+        return best.entries.map { Candidate(it.key, it.value) }.sortedByDescending { it.second }
     }
 
     @Synchronized
