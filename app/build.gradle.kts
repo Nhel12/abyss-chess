@@ -11,8 +11,8 @@ android {
         applicationId = "com.abyss.chess"
         minSdk = 26
         targetSdk = 35
-        versionCode = 99
-        versionName = "99"
+        versionCode = 100
+        versionName = "100"
     }
 
     buildTypes {
