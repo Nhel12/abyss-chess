@@ -12,17 +12,17 @@ data class BoardState(
     val signature: String
 ) {
     companion object {
-        private const val MAX_NODES = 150
-        private const val MAX_DEPTH = 10
-        private const val MAX_WALK_MS = 150L
-        private const val MAX_LABEL = 100
+        private const val MAX_NODES = 900
+        private const val MAX_DEPTH = 24
+        private const val MAX_WALK_MS = 700L
+        private const val MAX_LABEL = 120
 
         private val PIECE_RE = Regex(
             """^(White|Black)\s+(Pawn|Knight|Bishop|Rook|Queen|King)\s+on\s+([a-h][1-8])$""",
             RegexOption.IGNORE_CASE
         )
         private val EMPTY_RE = Regex("""^([a-h][1-8]),\s*empty$""", RegexOption.IGNORE_CASE)
-        private val TO_MOVE_RE = Regex("""(White|Black)\s+to move""", RegexOption.IGNORE_CASE)
+        private val TO_MOVE_RE = Regex("""(White|Black)(?:'s)?\s+(?:to move|turn)""", RegexOption.IGNORE_CASE)
 
         fun fromAccessibility(root: AccessibilityNodeInfo?): BoardState? {
             if (root == null) return null
@@ -33,7 +33,7 @@ data class BoardState(
             val diagLabels = mutableListOf<String>()
             var visited = 0
 
-            val stack = ArrayList<Pair<AccessibilityNodeInfo, Int>>(64)
+            val stack = ArrayList<Pair<AccessibilityNodeInfo, Int>>(128)
             stack.add(root to 0)
 
             while (stack.isNotEmpty()) {
@@ -88,7 +88,7 @@ data class BoardState(
 
                 if (depth < MAX_DEPTH) {
                     val count = node.childCount
-                    for (i in 0 until count) {
+                    for (i in count - 1 downTo 0) {
                         val child = try { node.getChild(i) } catch (_: Throwable) { null }
                         if (child != null) stack.add(child to depth + 1)
                         if (stack.size + visited >= MAX_NODES) break
@@ -105,19 +105,27 @@ data class BoardState(
                 return BoardState(pieces, true, true, rects, "", "diag|$diag")
             }
 
-            val pieceRects = pieces.keys.mapNotNull { sq -> rects[sq]?.let { sq to it.centerY() } }
-            val playerIsWhite: Boolean = if (pieceRects.size >= 4) {
-                val sorted = pieceRects.sortedByDescending { it.second }
-                val bottomSquares = sorted.take(16).map { it.first }
-                var whiteCnt = 0
-                var blackCnt = 0
-                for (sq in bottomSquares) {
-                    val p = pieces[sq] ?: continue
-                    if (p.isUpperCase()) whiteCnt++ else blackCnt++
+            // Auto color: the side whose pieces sit lower on screen is the player.
+            var whiteYSum = 0f
+            var whiteCnt = 0
+            var blackYSum = 0f
+            var blackCnt = 0
+            for ((sq, p) in pieces) {
+                val r = rects[sq] ?: continue
+                val cy = r.exactCenterY()
+                if (p.isUpperCase()) {
+                    whiteYSum += cy
+                    whiteCnt++
+                } else {
+                    blackYSum += cy
+                    blackCnt++
                 }
-                whiteCnt >= blackCnt
+            }
+            val playerIsWhite: Boolean = if (whiteCnt >= 4 && blackCnt >= 4) {
+                (whiteYSum / whiteCnt) > (blackYSum / blackCnt)
             } else {
-                val a1 = rects["a1"]; val a8 = rects["a8"]
+                val a1 = rects["a1"]
+                val a8 = rects["a8"]
                 if (a1 != null && a8 != null) a1.centerY() > a8.centerY() else true
             }
 
