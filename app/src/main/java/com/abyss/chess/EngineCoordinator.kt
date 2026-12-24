@@ -3,6 +3,7 @@ package com.abyss.chess
 import android.content.Context
 import android.content.Intent
 import android.graphics.PointF
+import com.github.bhlangonijr.chesslib.Board
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -15,7 +16,7 @@ object EngineCoordinator {
     private val busy = AtomicBoolean(false)
 
     @Volatile var targetElo: Int = 2000
-    @Volatile var depth: Int = 12
+    @Volatile var depth: Int = 14
     @Volatile var thinkMs: Int = 500
     @Volatile var userIsWhite: Boolean = true
     @Volatile var autoColor: Boolean = true
@@ -29,12 +30,8 @@ object EngineCoordinator {
     private var lastMove: String? = null
     private var lastPlacement: Map<String, Char>? = null
     private var lastSideToMove: Boolean? = null
-    private var lastProcessedSignature: String? = null
     @Volatile private var pendingState: BoardState? = null
-    @Volatile private var queuedState: BoardState? = null
-    @Volatile private var queuedContext: Context? = null
     @Volatile private var arrowCleared = true
-    private val retryOnce = AtomicBoolean(false)
 
     fun ensureStarted(context: Context): Boolean {
         val app = context.applicationContext
@@ -57,7 +54,7 @@ object EngineCoordinator {
                 val ps = pendingState
                 if (ps != null) {
                     pendingState = null
-                    onBoardState(ps, app, force = true)
+                    onBoardState(ps, app)
                 }
             } catch (t: Throwable) {
                 engineReady.set(false)
@@ -82,16 +79,11 @@ object EngineCoordinator {
         engineStarting.set(false)
         ChessAccessibilityService.instance?.setActive(false)
         captureActive = false
-        val ctx = ArrowOverlayService.instance?.applicationContext ?: ChessAccessibilityService.instance?.applicationContext
-        if (ctx != null) runCatching { ctx.stopService(Intent(ctx, ScreenCaptureService::class.java)) }
         lastFen = null
         lastMove = null
         lastPlacement = null
         lastSideToMove = null
-        lastProcessedSignature = null
         pendingState = null
-        queuedState = null
-        queuedContext = null
         ArrowOverlayRenderer.clear()
         arrowCleared = true
         statusText = "Stopped"
@@ -102,16 +94,9 @@ object EngineCoordinator {
         lastMove = null
         lastPlacement = null
         lastSideToMove = null
-        lastProcessedSignature = null
         ArrowOverlayRenderer.clear()
         arrowCleared = true
         statusText = "Reset"
-    }
-
-    fun toggleColor() {
-        userIsWhite = !userIsWhite
-        autoColor = false
-        statusText = "Color manual: ${if (userIsWhite) "W" else "B"}"
     }
 
     fun toggleArrow(context: Context) {
@@ -123,13 +108,7 @@ object EngineCoordinator {
     fun isLearned(): Boolean = true
 
     fun onBoardState(state: BoardState, context: Context, force: Boolean = false) {
-        if (state.signature.startsWith("diag|")) {
-            statusText = "A11Y: ${state.signature.removePrefix("diag|")}"
-            return
-        }
-
-        if (!force && state.signature == lastProcessedSignature) return
-        lastProcessedSignature = state.signature
+        if (state.signature.startsWith("diag|")) return
 
         if (!engineReady.get()) {
             pendingState = state
@@ -137,18 +116,13 @@ object EngineCoordinator {
             return
         }
 
-        if (busy.get()) {
-            queuedState = state
-            queuedContext = context.applicationContext
-            return
-        }
-
-        val playerWhite = if (autoColor) state.playerIsWhite else userIsWhite
-        if (autoColor) userIsWhite = playerWhite
+        val playerWhite = state.playerIsWhite
+        userIsWhite = playerWhite
+        autoColor = true
         val sideWhite = inferSideToMove(state)
 
+        if (busy.get()) return
         busy.set(true)
-        retryOnce.set(false)
         val appContext = context.applicationContext
         CoroutineScope(Dispatchers.Default).launch {
             try {
@@ -168,12 +142,11 @@ object EngineCoordinator {
 
                 val fen = state.fen
                 var move = lastMove
-                if (fen != lastFen || move == null) {
+                if (fen != lastFen || move == null || arrowCleared) {
                     statusText = "Thinking... | $base"
-                    EloManager.configure(engine, targetElo)
-                    val computed = EloManager.pickMove(engine, fen, targetElo, depth)
-                    if (computed.length < 4) {
-                        statusText = "No move | $base"
+                    val computed = EloManager.pickMove(engine, fen, targetElo, depth, thinkMs)
+                    if (!isLegalUci(fen, computed)) {
+                        statusText = "No legal move | $base"
                         return@launch
                     }
                     lastFen = fen
@@ -186,7 +159,7 @@ object EngineCoordinator {
                 val fromRect = state.squareRects[fromSq]
                 val toRect = state.squareRects[toSq]
                 if (fromRect == null || toRect == null) {
-                    statusText = "No rect for $fromSq/$toSq | $base"
+                    statusText = "No rect $fromSq/$toSq | $base"
                     return@launch
                 }
 
@@ -201,14 +174,19 @@ object EngineCoordinator {
                 statusText = "Err: ${t.message}"
             } finally {
                 busy.set(false)
-                val q = queuedState
-                if (q != null && retryOnce.compareAndSet(false, true)) {
-                    val qc = queuedContext ?: appContext
-                    queuedState = null
-                    queuedContext = null
-                    onBoardState(q, qc, force = true)
-                }
             }
+        }
+    }
+
+    private fun isLegalUci(fen: String, uci: String): Boolean {
+        if (uci.length < 4) return false
+        return try {
+            val b = Board()
+            b.loadFromFen(fen)
+            val want = uci.substring(0, 4).lowercase()
+            b.legalMoves().any { it.from.value().lowercase() + it.to.value().lowercase() == want }
+        } catch (_: Throwable) {
+            false
         }
     }
 
