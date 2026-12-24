@@ -26,6 +26,8 @@ object EngineCoordinator {
 
     private var lastFen: String? = null
     private var lastMove: String? = null
+    private var lastPlacement: Map<String, Char>? = null
+    private var lastSideToMove: Boolean? = null
 
     fun ensureStarted(context: Context): Boolean {
         if (started) return true
@@ -50,12 +52,16 @@ object EngineCoordinator {
         started = false
         lastFen = null
         lastMove = null
+        lastPlacement = null
+        lastSideToMove = null
         statusText = "Stopped"
     }
 
     fun resetLearning() {
         lastFen = null
         lastMove = null
+        lastPlacement = null
+        lastSideToMove = null
         statusText = "Reset"
     }
 
@@ -71,19 +77,20 @@ object EngineCoordinator {
     fun onBoardState(state: BoardState, context: Context) {
         if (!started) ensureStarted(context)
 
-        // Diagnostic pass-through: show what the accessibility tree contains.
         if (state.signature.startsWith("diag|")) {
             statusText = "A11Y: ${state.signature.removePrefix("diag|")}"
             return
         }
 
+        val playerWhite = if (autoColor) state.playerIsWhite else userIsWhite
+        val sideWhite = inferSideToMove(state, playerWhite)
+
         if (busy.get()) return
         busy.set(true)
         CoroutineScope(Dispatchers.Default).launch {
             try {
-                val playerWhite = if (autoColor) state.playerIsWhite else userIsWhite
-                val myTurn = (state.sideToMove == playerWhite)
-                val base = "color=${if (playerWhite) "W" else "B"} | turn=${if (myTurn) "YOU" else "OPP"}"
+                val myTurn = (sideWhite == playerWhite)
+                val base = "color=${if (playerWhite) "W" else "B"} | turn=${if (myTurn) "YOU" else "OPP"} | pieces=${state.placement.size}"
 
                 if (!myTurn) {
                     statusText = "Opponent's turn | $base"
@@ -130,6 +137,37 @@ object EngineCoordinator {
                 busy.set(false)
             }
         }
+    }
+
+    private fun inferSideToMove(state: BoardState, playerWhite: Boolean): Boolean {
+        val prev = lastPlacement
+        val prevSide = lastSideToMove
+        lastPlacement = state.placement
+
+        if (prev == null || prev == state.placement) {
+            val s = prevSide ?: state.sideToMove
+            lastSideToMove = s
+            return s
+        }
+
+        var movedWhite = false
+        var movedBlack = false
+        val allKeys = prev.keys + state.placement.keys
+        for (sq in allKeys) {
+            val old = prev[sq]
+            val new = state.placement[sq]
+            if (old != new && new != null) {
+                if (new.isUpperCase()) movedWhite = true else movedBlack = true
+            }
+        }
+
+        val side = when {
+            movedWhite && !movedBlack -> false   // White just moved -> Black to move
+            movedBlack && !movedWhite -> true    // Black just moved -> White to move
+            else -> state.sideToMove
+        }
+        lastSideToMove = side
+        return side
     }
 
     fun onFrame(context: Context, screen: android.graphics.Bitmap) {}
