@@ -4,10 +4,10 @@ import android.graphics.Rect
 import android.view.accessibility.AccessibilityNodeInfo
 
 data class BoardState(
-    val placement: Map<String, Char>,      // "e4" -> 'P' white, 'p' black
-    val sideToMove: Boolean,               // true = white
-    val playerIsWhite: Boolean,            // inferred from board orientation
-    val squareRects: Map<String, Rect>,    // exact screen bounds per square
+    val placement: Map<String, Char>,
+    val sideToMove: Boolean,
+    val playerIsWhite: Boolean,
+    val squareRects: Map<String, Rect>,
     val fen: String,
     val signature: String
 ) {
@@ -25,6 +25,7 @@ data class BoardState(
             val rects = mutableMapOf<String, Rect>()
             var sideToMove: Boolean? = null
             val signatures = mutableListOf<String>()
+            val diagLabels = mutableListOf<String>()
 
             fun walk(node: AccessibilityNodeInfo?) {
                 if (node == null) return
@@ -34,6 +35,8 @@ data class BoardState(
                 ).map { it.trim() }
 
                 for (label in labels) {
+                    if (label.isNotEmpty()) diagLabels.add(label)
+
                     PIECE_RE.matchEntire(label)?.let { m ->
                         val color = if (m.groupValues[1].equals("White", true)) 'W' else 'B'
                         val piece = m.groupValues[2].lowercase()
@@ -55,6 +58,7 @@ data class BoardState(
                             }
                         }
                     }
+
                     EMPTY_RE.matchEntire(label)?.let { m ->
                         val sq = m.groupValues[1].lowercase()
                         signatures.add("$sq.")
@@ -64,6 +68,7 @@ data class BoardState(
                             if (r.width() > 0 && r.height() > 0) rects[sq] = r
                         }
                     }
+
                     TO_MOVE_RE.find(label)?.let { m ->
                         sideToMove = m.groupValues[1].equals("White", true)
                     }
@@ -72,8 +77,15 @@ data class BoardState(
             }
 
             walk(root)
-            if (pieces.isEmpty() && rects.isEmpty()) return null
-            if (rects.size < 16) return null
+
+            if (pieces.isEmpty() && rects.isEmpty()) {
+                val diag = "pieces=0 rects=0 labels=${diagLabels.size} sample=${diagLabels.take(6).joinToString(" | ")}"
+                return BoardState(emptyMap(), true, true, emptyMap(), "", "diag|$diag")
+            }
+            if (rects.size < 16) {
+                val diag = "pieces=${pieces.size} rects=${rects.size} labels=${diagLabels.size} sample=${diagLabels.take(6).joinToString(" | ")}"
+                return BoardState(pieces, true, true, rects, "", "diag|$diag")
+            }
 
             val a1 = rects["a1"]
             val a8 = rects["a8"]
