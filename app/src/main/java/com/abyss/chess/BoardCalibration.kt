@@ -11,11 +11,7 @@ object BoardDetector {
         val W = screen.width
         val H = screen.height
         val side = minOf(W, H)
-
-        val found = if (side == W) scanVertical(screen, side) else scanHorizontal(screen, side)
-        if (found != null) return found
-
-        return fallback(screen)
+        return if (side == W) scanVertical(screen, side) else scanHorizontal(screen, side)
     }
 
     private fun scanVertical(screen: Bitmap, side: Int): Rect? {
@@ -25,32 +21,31 @@ object BoardDetector {
 
         var bestTop = -1
         var bestScore = -1f
-        val step = 4
+        val coarse = 6
         var t = 0
         while (t <= maxTop) {
-            val s = checkerScore(screen, 0, t, side)
+            val s = scoreAt(screen, 0, t, side)
             if (s > bestScore) {
                 bestScore = s
                 bestTop = t
             }
-            t += step
+            t += coarse
         }
-
-        if (bestScore < 0.28f) return null
+        if (bestScore < 0.22f) return null
 
         var bt = bestTop
         var bs = bestScore
-        var tt = (bestTop - step).coerceAtLeast(0)
-        val end = (bestTop + step).coerceAtMost(maxTop)
+        var tt = (bestTop - coarse).coerceAtLeast(0)
+        val end = (bestTop + coarse).coerceAtMost(maxTop)
         while (tt <= end) {
-            val s = checkerScore(screen, 0, tt, side)
+            val s = scoreAt(screen, 0, tt, side)
             if (s > bs) {
                 bs = s
                 bt = tt
             }
             tt++
         }
-        if (bs < 0.28f) return null
+        if (bs < 0.22f) return null
         return Rect(0, bt, side, bt + side)
     }
 
@@ -61,113 +56,88 @@ object BoardDetector {
 
         var bestLeft = -1
         var bestScore = -1f
-        val step = 4
+        val coarse = 6
         var l = 0
         while (l <= maxLeft) {
-            val s = checkerScore(screen, l, 0, side)
+            val s = scoreAt(screen, l, 0, side)
             if (s > bestScore) {
                 bestScore = s
                 bestLeft = l
             }
-            l += step
+            l += coarse
         }
-
-        if (bestScore < 0.28f) return null
+        if (bestScore < 0.22f) return null
 
         var bl = bestLeft
         var bs = bestScore
-        var ll = (bestLeft - step).coerceAtLeast(0)
-        val end = (bestLeft + step).coerceAtMost(maxLeft)
+        var ll = (bestLeft - coarse).coerceAtLeast(0)
+        val end = (bestLeft + coarse).coerceAtMost(maxLeft)
         while (ll <= end) {
-            val s = checkerScore(screen, ll, 0, side)
+            val s = scoreAt(screen, ll, 0, side)
             if (s > bs) {
                 bs = s
                 bl = ll
             }
             ll++
         }
-        if (bs < 0.28f) return null
+        if (bs < 0.22f) return null
         return Rect(bl, 0, bl + side, side)
     }
 
-    private fun fallback(screen: Bitmap): Rect? {
-        val W = screen.width
-        val H = screen.height
-        val smallW = 160
-        val scale = smallW.toFloat() / W
-        val smallH = (H * scale).toInt().coerceAtLeast(1)
-        val small = Bitmap.createScaledBitmap(screen, smallW, smallH, true)
-
-        val maxSide = minOf(smallW, smallH)
-        val minSide = (maxSide * 0.55f).toInt()
-
-        var best = Rect(0, 0, maxSide, maxSide)
-        var bestScore = -1f
-
-        var side = maxSide
-        while (side >= minSide) {
-            val maxLeft = smallW - side
-            val maxTop = smallH - side
-            var top = 0
-            while (top <= maxTop) {
-                var left = 0
-                while (left <= maxLeft) {
-                    val s = checkerScore(small, left, top, side) +
-                            0.12f * (side.toFloat() / maxSide)
-                    if (s > bestScore) {
-                        bestScore = s
-                        best = Rect(left, top, left + side, top + side)
-                    }
-                    left += 4
-                }
-                top += 4
-            }
-            side -= 4
-        }
-
-        if (bestScore < 0.30f) return null
-
-        val inv = 1f / scale
-        return Rect(
-            (best.left * inv).toInt().coerceIn(0, W),
-            (best.top * inv).toInt().coerceIn(0, H),
-            (best.right * inv).toInt().coerceIn(0, W),
-            (best.bottom * inv).toInt().coerceIn(0, H)
-        )
-    }
-
-    private fun checkerScore(bmp: Bitmap, left: Int, top: Int, side: Int): Float {
+    private fun scoreAt(bmp: Bitmap, left: Int, top: Int, side: Int): Float {
         val cell = side / 8f
-        var minL = 255f
-        var maxL = 0f
-        var sumSign = 0f
+        val means = FloatArray(64)
+        var evenSum = 0f
+        var oddSum = 0f
+        var evenCnt = 0
+        var oddCnt = 0
+
+        // Sample points away from bottom-left rank/file labels and square borders
+        val fx = floatArrayOf(0.72f, 0.72f, 0.30f)
+        val fy = floatArrayOf(0.25f, 0.75f, 0.30f)
 
         for (r in 0 until 8) {
             for (c in 0 until 8) {
                 var sum = 0f
-                var cnt = 0
-                val ys = floatArrayOf(0.18f, 0.82f)
-                val xs = floatArrayOf(0.18f, 0.82f)
-                for (fy in ys) for (fx in xs) {
-                    val x = (left + (c + fx) * cell).toInt().coerceIn(0, bmp.width - 1)
-                    val y = (top + (r + fy) * cell).toInt().coerceIn(0, bmp.height - 1)
+                var n = 0
+                for (k in fx.indices) {
+                    val x = (left + (c + fx[k]) * cell).toInt().coerceIn(0, bmp.width - 1)
+                    val y = (top + (r + fy[k]) * cell).toInt().coerceIn(0, bmp.height - 1)
                     val p = bmp.getPixel(x, y)
-                    val lum = Color.red(p) * 0.299f +
-                            Color.green(p) * 0.587f +
-                            Color.blue(p) * 0.114f
-                    sum += lum
-                    cnt++
+                    sum += Color.red(p) * 0.299f + Color.green(p) * 0.587f + Color.blue(p) * 0.114f
+                    n++
                 }
-                val mean = sum / cnt
-                if (mean < minL) minL = mean
-                if (mean > maxL) maxL = mean
-                val sign = if ((r + c) % 2 == 0) 1f else -1f
-                sumSign += sign * mean
+                val mean = sum / n
+                val idx = r * 8 + c
+                means[idx] = mean
+                if ((r + c) % 2 == 0) {
+                    evenSum += mean
+                    evenCnt++
+                } else {
+                    oddSum += mean
+                    oddCnt++
+                }
             }
         }
 
-        val contrast = (maxL - minL) / 255f
-        val corr = abs(sumSign) / (64f * 255f)
-        return corr * 1.5f + contrast * 0.5f
+        if (evenCnt == 0 || oddCnt == 0) return 0f
+        val evenAvg = evenSum / evenCnt
+        val oddAvg = oddSum / oddCnt
+        val diff = abs(evenAvg - oddAvg) / 255f
+        val evenBrighter = evenAvg > oddAvg
+        val threshold = (evenAvg + oddAvg) / 2f
+
+        var matches = 0
+        for (i in 0 until 64) {
+            val r = i / 8
+            val c = i % 8
+            val isEven = (r + c) % 2 == 0
+            val brighter = means[i] > threshold
+            if ((isEven && evenBrighter && brighter) || (!isEven && !evenBrighter && !brighter)) {
+                matches++
+            }
+        }
+        val consistency = matches / 64f
+        return diff * 2.2f + (consistency - 0.5f) * 0.45f
     }
 }
