@@ -31,6 +31,7 @@ class ControlOverlayService : Service() {
     private var statusText: TextView? = null
     private var startBtn: Button? = null
     private var colorBtn: Button? = null
+    private var arrowBtn: Button? = null
 
     private var wasCaptureActive = false
     private var autoCollapsedOnce = false
@@ -40,9 +41,10 @@ class ControlOverlayService : Service() {
         override fun run() {
             val capture = if (EngineCoordinator.captureActive) "ON" else "OFF"
             val learned = if (EngineCoordinator.isLearned()) "yes" else "no"
-            statusText?.text = "Status: ${EngineCoordinator.statusText}\nCapture: $capture | Learned: $learned"
-            startBtn?.text = if (EngineCoordinator.isStarted()) "Stop Engine" else "Start Engine"
-            colorBtn?.text = "Color: ${if (EngineCoordinator.userIsWhite) "W" else "B"}"
+            statusText?.text = "${EngineCoordinator.statusText}\nCap:$capture Lrn:$learned"
+            startBtn?.text = if (EngineCoordinator.isStarted()) "Stop" else "Start"
+            colorBtn?.text = "Color:${if (EngineCoordinator.userIsWhite) "W" else "B"}"
+            arrowBtn?.text = "Arrow:${if (ArrowOverlayRenderer.enabled) "ON" else "OFF"}"
 
             if (EngineCoordinator.captureActive && !wasCaptureActive && !autoCollapsedOnce) {
                 autoCollapsedOnce = true
@@ -50,7 +52,7 @@ class ControlOverlayService : Service() {
             }
             wasCaptureActive = EngineCoordinator.captureActive
 
-            handler.postDelayed(this, 700)
+            handler.postDelayed(this, 500)
         }
     }
 
@@ -91,20 +93,30 @@ class ControlOverlayService : Service() {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = dp(12)
-            y = dp(40)
+            x = dp(8)
+            y = dp(36)
         }
+    }
+
+    private fun compactButton(text: String): Button = Button(this).apply {
+        this.text = text
+        textSize = 10f
+        isAllCaps = false
+        minWidth = 0
+        minHeight = 0
+        setPadding(dp(2), dp(2), dp(2), dp(2))
     }
 
     private fun buildExpanded(): LinearLayout {
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(12), dp(10), dp(12), dp(10))
+            setPadding(dp(8), dp(6), dp(8), dp(6))
             background = GradientDrawable().apply {
                 setColor(Color.parseColor("#E6101820"))
-                cornerRadius = dp(14).toFloat()
+                cornerRadius = dp(10).toFloat()
                 setStroke(dp(1), Color.parseColor("#6600FFAA"))
             }
+            layoutParams = LinearLayout.LayoutParams(dp(220), LinearLayout.LayoutParams.WRAP_CONTENT)
         }
 
         val header = LinearLayout(this).apply {
@@ -115,14 +127,18 @@ class ControlOverlayService : Service() {
         val title = TextView(this).apply {
             text = "Abyss Chess"
             setTextColor(Color.WHITE)
-            textSize = 15f
+            textSize = 12f
             setTypeface(typeface, Typeface.BOLD)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
 
         val minBtn = Button(this).apply {
             text = "–"
-            textSize = 14f
+            textSize = 11f
+            isAllCaps = false
+            minWidth = 0
+            minHeight = 0
+            setPadding(dp(4), 0, dp(4), 0)
             setOnClickListener { minimize() }
         }
 
@@ -134,16 +150,17 @@ class ControlOverlayService : Service() {
         title.setOnTouchListener(dragTouch)
 
         statusText = TextView(this).apply {
-            text = "Status: Idle\nCapture: OFF | Learned: no"
+            text = "Idle"
             setTextColor(Color.parseColor("#AAAAAA"))
-            textSize = 11f
-            setPadding(0, dp(2), 0, dp(4))
+            textSize = 9f
+            maxLines = 3
+            setPadding(0, dp(1), 0, dp(2))
         }
 
         eloLabel = TextView(this).apply {
-            text = "Strength: ${EngineCoordinator.targetElo} ELO"
+            text = "Elo ${EngineCoordinator.targetElo}"
             setTextColor(Color.parseColor("#7CFF7C"))
-            textSize = 12f
+            textSize = 10f
         }
 
         val eloSlider = SeekBar(this).apply {
@@ -153,7 +170,7 @@ class ControlOverlayService : Service() {
                 override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
                     val elo = p + 100
                     EngineCoordinator.targetElo = elo
-                    eloLabel?.text = "Strength: $elo ELO"
+                    eloLabel?.text = "Elo $elo"
                 }
                 override fun onStartTrackingTouch(sb: SeekBar?) {}
                 override fun onStopTrackingTouch(sb: SeekBar?) {}
@@ -161,9 +178,9 @@ class ControlOverlayService : Service() {
         }
 
         depthLabel = TextView(this).apply {
-            text = "Depth: ${EngineCoordinator.depth}"
+            text = "Depth ${EngineCoordinator.depth}"
             setTextColor(Color.parseColor("#7CFF7C"))
-            textSize = 12f
+            textSize = 10f
         }
 
         val depthSlider = SeekBar(this).apply {
@@ -173,54 +190,51 @@ class ControlOverlayService : Service() {
                 override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
                     val d = p + 2
                     EngineCoordinator.depth = d
-                    depthLabel?.text = "Depth: $d"
+                    depthLabel?.text = "Depth $d"
                 }
                 override fun onStartTrackingTouch(sb: SeekBar?) {}
                 override fun onStopTrackingTouch(sb: SeekBar?) {}
             })
         }
 
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val row1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
 
-        startBtn = Button(this).apply {
-            text = if (EngineCoordinator.isStarted()) "Stop Engine" else "Start Engine"
+        startBtn = compactButton("Start").apply {
             setOnClickListener {
                 if (EngineCoordinator.isStarted()) {
                     EngineCoordinator.stop()
-                    text = "Start Engine"
                 } else {
-                    if (EngineCoordinator.ensureStarted(this@ControlOverlayService)) {
-                        text = "Stop Engine"
-                        if (!EngineCoordinator.captureActive) {
-                            val i = Intent(this@ControlOverlayService, MainActivity::class.java)
-                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                .putExtra("auto_capture", true)
-                            startActivity(i)
-                        }
-                    }
+                    EngineCoordinator.ensureStarted(this@ControlOverlayService)
                 }
             }
         }
 
-        val resetBtn = Button(this).apply {
-            text = "Reset"
+        val resetBtn = compactButton("Reset").apply {
             setOnClickListener { EngineCoordinator.resetLearning() }
         }
 
-        colorBtn = Button(this).apply {
-            text = "Color: ${if (EngineCoordinator.userIsWhite) "W" else "B"}"
+        row1.addView(startBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.3f))
+        row1.addView(resetBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+
+        val row2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+
+        colorBtn = compactButton("Color:W").apply {
             setOnClickListener { EngineCoordinator.toggleColor() }
         }
 
-        val hideBtn = Button(this).apply {
-            text = "Hide"
+        arrowBtn = compactButton("Arrow:ON").apply {
+            setOnClickListener {
+                ArrowOverlayRenderer.setEnabled(this@ControlOverlayService.applicationContext, !ArrowOverlayRenderer.enabled)
+            }
+        }
+
+        val hideBtn = compactButton("Hide").apply {
             setOnClickListener { stopSelf() }
         }
 
-        row.addView(startBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.2f))
-        row.addView(resetBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        row.addView(colorBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.2f))
-        row.addView(hideBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        row2.addView(colorBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        row2.addView(arrowBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        row2.addView(hideBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.8f))
 
         panel.addView(header)
         panel.addView(statusText)
@@ -228,20 +242,21 @@ class ControlOverlayService : Service() {
         panel.addView(eloSlider)
         panel.addView(depthLabel)
         panel.addView(depthSlider)
-        panel.addView(row)
+        panel.addView(row1)
+        panel.addView(row2)
         return panel
     }
 
     private fun buildCollapsed(): View {
         return TextView(this).apply {
             text = "♞"
-            textSize = 22f
+            textSize = 18f
             setTextColor(Color.parseColor("#7CFF7C"))
             setGravity(Gravity.CENTER)
-            setPadding(dp(12), dp(8), dp(12), dp(8))
+            setPadding(dp(10), dp(6), dp(10), dp(6))
             background = GradientDrawable().apply {
                 setColor(Color.parseColor("#E6101820"))
-                cornerRadius = dp(28).toFloat()
+                cornerRadius = dp(24).toFloat()
                 setStroke(dp(1), Color.parseColor("#8800FFAA"))
             }
             setOnClickListener { expand() }
