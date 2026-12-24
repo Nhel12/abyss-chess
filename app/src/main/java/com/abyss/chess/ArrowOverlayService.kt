@@ -26,7 +26,6 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 class ArrowOverlayService : Service() {
-
     private lateinit var wm: WindowManager
     private var arrowView: ArrowView? = null
     private var added = false
@@ -41,6 +40,12 @@ class ArrowOverlayService : Service() {
         try {
             wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
             arrowView = ArrowView(this)
+            added = addArrowView(wm, arrowView!!, fullScreen = true) || addArrowView(wm, arrowView!!, fullScreen = false)
+        } catch (_: Exception) { added = false }
+    }
+
+    private fun addArrowView(wm: WindowManager, view: ArrowView, fullScreen: Boolean): Boolean {
+        return try {
             val params = WindowManager.LayoutParams(
                 WindowManager.LayoutParams.MATCH_PARENT,
                 WindowManager.LayoutParams.MATCH_PARENT,
@@ -52,19 +57,16 @@ class ArrowOverlayService : Service() {
                 PixelFormat.TRANSLUCENT
             ).apply {
                 gravity = Gravity.TOP or Gravity.START
-                if (Build.VERSION.SDK_INT >= 28) {
-                    layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-                }
-                if (Build.VERSION.SDK_INT >= 30) {
-                    layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-                    fitInsetsTypes = 0
+                if (fullScreen && Build.VERSION.SDK_INT >= 30) {
+                    try {
+                        layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                        fitInsetsTypes = 0
+                    } catch (_: Throwable) {}
                 }
             }
-            wm.addView(arrowView, params)
-            added = true
-        } catch (_: Exception) {
-            added = false
-        }
+            wm.addView(view, params)
+            true
+        } catch (_: Throwable) { false }
     }
 
     private fun startAsForeground() {
@@ -77,21 +79,16 @@ class ArrowOverlayService : Service() {
             Notification.Builder(this, channelId)
                 .setSmallIcon(android.R.drawable.ic_dialog_info)
                 .setContentTitle("Abyss Chess")
-                .setContentText("Arrow overlay running")
-                .build()
+                .setContentText("Arrow overlay running").build()
         } else {
             @Suppress("DEPRECATION")
             Notification.Builder(this)
                 .setSmallIcon(android.R.drawable.ic_dialog_info)
                 .setContentTitle("Abyss Chess")
-                .setContentText("Arrow overlay running")
-                .build()
+                .setContentText("Arrow overlay running").build()
         }
-        if (Build.VERSION.SDK_INT >= 34) {
-            startForeground(1001, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-        } else {
-            startForeground(1001, notif)
-        }
+        if (Build.VERSION.SDK_INT >= 34) startForeground(1001, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        else startForeground(1001, notif)
     }
 
     override fun onDestroy() {
@@ -122,35 +119,30 @@ class ArrowOverlayService : Service() {
         private var from: PointF? = null
         private var to: PointF? = null
         private var sqSize: Float = 100f
+        private val loc = IntArray(2)
 
         private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(90, 0, 180, 255)
-            style = Paint.Style.STROKE
-            strokeCap = Paint.Cap.ROUND
+            color = Color.argb(90, 0, 180, 255); style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND
         }
-
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(255, 0, 255, 140)
-            style = Paint.Style.STROKE
-            strokeCap = Paint.Cap.ROUND
+            color = Color.argb(255, 0, 255, 140); style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND
         }
 
         fun setArrow(f: PointF, t: PointF, sq: Float) {
-            from = PointF(f.x, f.y)
-            to = PointF(t.x, t.y)
-            sqSize = sq
+            from = PointF(f.x, f.y); to = PointF(t.x, t.y); sqSize = sq
         }
-
-        fun clear() {
-            from = null
-            to = null
-        }
+        fun clear() { from = null; to = null }
 
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
-            val f = from ?: return
-            val t = to ?: return
+            val f0 = from ?: return
+            val t0 = to ?: return
             val sq = if (sqSize > 0f) sqSize else 100f
+
+            // Physical screen coords (accessibility) -> view-local coords.
+            getLocationOnScreen(loc)
+            val f = PointF(f0.x - loc[0], f0.y - loc[1])
+            val t = PointF(t0.x - loc[0], t0.y - loc[1])
 
             glowPaint.strokeWidth = sq * 0.22f
             paint.strokeWidth = sq * 0.12f
@@ -163,14 +155,8 @@ class ArrowOverlayService : Service() {
             val spread = PI * 0.80
             val a1 = angle + spread
             val a2 = angle - spread
-            val p1 = PointF(
-                t.x + (headLen * cos(a1)).toFloat(),
-                t.y + (headLen * sin(a1)).toFloat()
-            )
-            val p2 = PointF(
-                t.x + (headLen * cos(a2)).toFloat(),
-                t.y + (headLen * sin(a2)).toFloat()
-            )
+            val p1 = PointF(t.x + (headLen * cos(a1)).toFloat(), t.y + (headLen * sin(a1)).toFloat())
+            val p2 = PointF(t.x + (headLen * cos(a2)).toFloat(), t.y + (headLen * sin(a2)).toFloat())
 
             canvas.drawLine(t.x, t.y, p1.x, p1.y, glowPaint)
             canvas.drawLine(t.x, t.y, p2.x, p2.y, glowPaint)
@@ -182,17 +168,12 @@ class ArrowOverlayService : Service() {
     companion object {
         @Volatile var instance: ArrowOverlayService? = null
             private set
-
         fun squareToScreen(sq: String, boardRect: Rect, flipped: Boolean): PointF {
-            val file = sq[0] - 'a'
-            val rank = sq[1] - '1'
+            val file = sq[0] - 'a'; val rank = sq[1] - '1'
             val col = if (flipped) 7 - file else file
             val row = if (flipped) rank else 7 - rank
             val sqSize = boardRect.width() / 8f
-            return PointF(
-                boardRect.left + col * sqSize + sqSize / 2f,
-                boardRect.top + row * sqSize + sqSize / 2f
-            )
+            return PointF(boardRect.left + col * sqSize + sqSize / 2f, boardRect.top + row * sqSize + sqSize / 2f)
         }
     }
 
