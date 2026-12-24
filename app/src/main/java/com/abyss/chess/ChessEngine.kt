@@ -65,7 +65,6 @@ class ChessEngine {
         waitFor("readyok", 1500)
     }
 
-    // Compatibility wrapper for older callers.
     @Synchronized
     fun configureLimitStrength(elo: Int, skill: Int) {
         configureStrength(elo, skill, 1)
