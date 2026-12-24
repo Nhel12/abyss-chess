@@ -27,7 +27,9 @@ object EngineCoordinator {
     @Volatile var panelExpanded: Boolean = true
 
     private var lastFen: String? = null
-    private var cachedRect: Rect? = null
+    private var lastMove: String? = null
+    private var lastArrowRect: Rect? = null
+    private var lastGoodRect: Rect? = null
 
     @Volatile var statusText: String = "Idle"
 
@@ -48,7 +50,11 @@ object EngineCoordinator {
     fun stop() {
         runCatching { engine.stop() }
         started = false
-        cachedRect = null
+        lastGoodRect = null
+        lastArrowRect = null
+        lastFen = null
+        lastMove = null
+        autoColor = true
         MoveTracker.reset()
         statusText = "Stopped"
     }
@@ -56,7 +62,10 @@ object EngineCoordinator {
     fun resetLearning() {
         MoveTracker.reset()
         lastFen = null
-        cachedRect = null
+        lastMove = null
+        lastArrowRect = null
+        lastGoodRect = null
+        autoColor = true
         statusText = "Reset — start new game"
     }
 
@@ -80,10 +89,21 @@ object EngineCoordinator {
         busy.set(true)
         CoroutineScope(Dispatchers.Default).launch {
             try {
-                val rect = cachedRect ?: BoardDetector.detect(screen).also { cachedRect = it }
-                val board = cropBoard(screen, rect)
+                val rect = if (panelExpanded && lastGoodRect != null) {
+                    lastGoodRect
+                } else {
+                    BoardDetector.detect(screen)?.also { lastGoodRect = it }
+                }
 
-                val whiteBottom = if (board != null) detectWhiteBottom(board) else userIsWhite
+                if (rect == null) {
+                    statusText = "Searching board..."
+                    ArrowOverlayService.instance?.clearArrow()
+                    lastArrowRect = null
+                    return@launch
+                }
+
+                val board = cropBoard(screen, rect)
+                val whiteBottom = if (board != null) detectWhiteBottom(board) else null
                 if (autoColor && whiteBottom != null) {
                     userIsWhite = whiteBottom
                 }
@@ -100,34 +120,45 @@ object EngineCoordinator {
                 val base = "moves=$moves | color=${if (userIsWhite) "W" else "B"} | turn=${if (myTurn) "YOU" else "OPP"}"
 
                 val fen = MoveTracker.getFen()
-                if (fen == lastFen && !changed) {
-                    statusText = "Waiting | $base"
-                    return@launch
+                val fenChanged = fen != lastFen
+                if (fenChanged) {
+                    lastFen = fen
+                    lastMove = null
                 }
-                lastFen = fen
 
                 if (!myTurn) {
                     statusText = "Opponent's turn | $base"
                     ArrowOverlayService.instance?.clearArrow()
+                    lastArrowRect = null
                     return@launch
                 }
 
-                statusText = "Thinking... | $base"
-                EloManager.configure(engine, targetElo)
-                val move = pickMoveWithTime(fen)
-                if (move.length < 4) {
-                    statusText = "No move | $base"
-                    return@launch
+                if (fenChanged || lastMove == null) {
+                    statusText = "Thinking... | $base"
+                    EloManager.configure(engine, targetElo)
+                    val move = pickMoveWithTime(fen)
+                    if (move.length < 4) {
+                        statusText = "No move | $base"
+                        return@launch
+                    }
+                    lastMove = move
                 }
 
-                val from = move.substring(0, 2)
-                val to = move.substring(2, 4)
-                val flipped = !userIsWhite
-                val fPt: PointF = ArrowOverlayService.squareToScreen(from, rect, flipped)
-                val tPt: PointF = ArrowOverlayService.squareToScreen(to, rect, flipped)
-                ArrowOverlayService.instance?.setArrow(fPt, tPt)
+                val move = lastMove ?: return@launch
+                val rectChanged = rect != lastArrowRect
 
-                statusText = "Play $from → $to | $base"
+                if (fenChanged || rectChanged || changed) {
+                    val from = move.substring(0, 2)
+                    val to = move.substring(2, 4)
+                    val flipped = !userIsWhite
+                    val fPt: PointF = ArrowOverlayService.squareToScreen(from, rect, flipped)
+                    val tPt: PointF = ArrowOverlayService.squareToScreen(to, rect, flipped)
+                    ArrowOverlayService.instance?.setArrow(fPt, tPt)
+                    lastArrowRect = Rect(rect)
+                    statusText = "Play $from → $to | $base"
+                } else {
+                    statusText = "Play ${move.substring(0, 2)} → ${move.substring(2, 4)} | $base"
+                }
             } catch (t: Throwable) {
                 statusText = "Err: ${t.message}"
             } finally {
@@ -163,7 +194,9 @@ object EngineCoordinator {
                     val y1 = (cy + sq / 3).coerceAtMost(board.height - 1)
                     for (y in y0..y1 step 2) for (x in x0..x1 step 2) {
                         val p = board.getPixel(x, y)
-                        sum += Color.red(p) * 0.299f + Color.green(p) * 0.587f + Color.blue(p) * 0.114f
+                        sum += Color.red(p) * 0.299f +
+                                Color.green(p) * 0.587f +
+                                Color.blue(p) * 0.114f
                         count++
                     }
                 }
@@ -178,7 +211,8 @@ object EngineCoordinator {
     }
 
     private fun cropBoard(screen: Bitmap, rect: Rect): Bitmap? {
-        val side = minOf(rect.width(), rect.height()).coerceAtMost(minOf(screen.width, screen.height))
+        val side = minOf(rect.width(), rect.height())
+            .coerceAtMost(minOf(screen.width, screen.height))
         if (side <= 0) return null
         val left = rect.left.coerceIn(0, screen.width - side)
         val top = rect.top.coerceIn(0, screen.height - side)
