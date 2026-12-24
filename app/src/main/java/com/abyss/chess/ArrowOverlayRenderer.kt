@@ -6,7 +6,6 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.PointF
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
@@ -21,92 +20,121 @@ object ArrowOverlayRenderer {
     private val main = Handler(Looper.getMainLooper())
     private var wm: WindowManager? = null
     private var view: ArrowView? = null
+    private var params: WindowManager.LayoutParams? = null
     private var added = false
     @Volatile var lastError: String = ""
     @Volatile var enabled: Boolean = true
+
     private var lastFrom: PointF? = null
     private var lastTo: PointF? = null
     private var lastSq: Float = 100f
+
+    private var drawnFrom: PointF? = null
+    private var drawnTo: PointF? = null
+    private var drawnSq: Float = -1f
+    private var cleared = true
+    private var lastAddAttemptMs = 0L
 
     fun isReady(): Boolean = added && view != null
 
     fun setEnabled(context: Context, on: Boolean) {
         enabled = on
-        if (!on) {
-            clear()
-        } else {
+        if (!on) clear() else {
             val f = lastFrom; val t = lastTo
-            if (f != null && t != null) setArrow(context, f, t, lastSq)
+            if (f != null && t != null) {
+                drawnFrom = null; drawnTo = null; drawnSq = -1f
+                setArrow(context, f, t, lastSq)
+            }
         }
     }
 
     fun setArrow(context: Context, from: PointF, to: PointF, sqSize: Float) {
-        lastFrom = PointF(from.x, from.y)
-        lastTo = PointF(to.x, to.y)
-        lastSq = sqSize
+        val f = PointF(from.x, from.y)
+        val t = PointF(to.x, to.y)
+        val changed = lastFrom == null || lastTo == null ||
+                kotlin.math.abs(lastFrom!!.x - f.x) > 0.5f ||
+                kotlin.math.abs(lastFrom!!.y - f.y) > 0.5f ||
+                kotlin.math.abs(lastTo!!.x - t.x) > 0.5f ||
+                kotlin.math.abs(lastTo!!.y - t.y) > 0.5f ||
+                kotlin.math.abs(lastSq - sqSize) > 0.5f
+        lastFrom = f; lastTo = t; lastSq = sqSize
+        if (!changed && !cleared && isReady()) return
+
         val app = context.applicationContext
         main.post {
-            if (!enabled) {
-                view?.clear(); view?.invalidate(); return@post
-            }
+            if (!enabled) { clearInternal(); return@post }
             ensureOnMain(app)
-            val v = view
-            if (v != null) {
-                v.setArrow(from, to, sqSize)
-                v.invalidate()
-            } else {
-                lastError = "no view (${lastError})"
-            }
+            val v = view ?: return@post
+            val w = wm ?: return@post
+            val p = params ?: return@post
+
+            val pad = sqSize * 0.9f
+            val left = minOf(f.x, t.x) - pad
+            val top = minOf(f.y, t.y) - pad
+            val right = maxOf(f.x, t.x) + pad
+            val bottom = maxOf(f.y, t.y) + pad
+
+            val dm = app.resources.displayMetrics
+            val cl = left.coerceIn(0f, dm.widthPixels.toFloat())
+            val ct = top.coerceIn(0f, dm.heightPixels.toFloat())
+            val cr = right.coerceIn(0f, dm.widthPixels.toFloat())
+            val cb = bottom.coerceIn(0f, dm.heightPixels.toFloat())
+            val wd = (cr - cl).toInt().coerceAtLeast(1)
+            val ht = (cb - ct).toInt().coerceAtLeast(1)
+
+            p.x = cl.toInt()
+            p.y = ct.toInt()
+            p.width = wd
+            p.height = ht
+            runCatching { w.updateViewLayout(v, p) }
+
+            val same = drawnFrom != null && drawnTo != null &&
+                    kotlin.math.abs(drawnFrom!!.x - f.x) < 0.5f &&
+                    kotlin.math.abs(drawnFrom!!.y - f.y) < 0.5f &&
+                    kotlin.math.abs(drawnTo!!.x - t.x) < 0.5f &&
+                    kotlin.math.abs(drawnTo!!.y - t.y) < 0.5f &&
+                    kotlin.math.abs(drawnSq - sqSize) < 0.5f
+            if (same && !cleared) return@post
+
+            v.setArrow(f, t, sqSize)
+            v.invalidate()
+            drawnFrom = f; drawnTo = t; drawnSq = sqSize
+            cleared = false
         }
     }
 
-    fun clear() {
-        main.post {
-            view?.clear()
-            view?.invalidate()
-        }
+    fun clear() { main.post { clearInternal() } }
+
+    private fun clearInternal() {
+        if (cleared) return
+        cleared = true
+        drawnFrom = null; drawnTo = null; drawnSq = -1f
+        view?.clear(); view?.invalidate()
     }
 
     private fun ensureOnMain(app: Context) {
         if (added && view != null) return
+        val now = System.currentTimeMillis()
+        if (now - lastAddAttemptMs < 1500L) return
+        lastAddAttemptMs = now
         try {
             val w = app.getSystemService(Context.WINDOW_SERVICE) as WindowManager
             val v = ArrowView(app)
-            val ok = tryAdd(w, v, fullScreen = true) || tryAdd(w, v, fullScreen = false)
-            if (ok) {
-                wm = w; view = v; added = true; lastError = ""
-            } else {
-                lastError = "addView failed"
-            }
-        } catch (t: Throwable) {
-            lastError = t.message ?: t.javaClass.simpleName
-        }
-    }
-
-    private fun tryAdd(w: WindowManager, v: ArrowView, fullScreen: Boolean): Boolean {
-        return try {
-            val params = WindowManager.LayoutParams(
-                WindowManager.LayoutParams.MATCH_PARENT,
-                WindowManager.LayoutParams.MATCH_PARENT,
+            val p = WindowManager.LayoutParams(
+                1, 1,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                         or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-                        or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
-                        or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                        or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                 PixelFormat.TRANSLUCENT
             ).apply {
                 gravity = Gravity.TOP or Gravity.START
-                if (fullScreen && Build.VERSION.SDK_INT >= 30) {
-                    try {
-                        layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-                        fitInsetsTypes = 0
-                    } catch (_: Throwable) {}
-                }
+                x = 0; y = 0
             }
-            w.addView(v, params)
-            true
-        } catch (_: Throwable) {
-            false
+            w.addView(v, p)
+            wm = w; view = v; params = p; added = true; lastError = ""
+        } catch (t: Throwable) {
+            lastError = t.message ?: t.javaClass.simpleName
         }
     }
 
@@ -126,7 +154,6 @@ object ArrowOverlayRenderer {
         fun setArrow(f: PointF, t: PointF, sq: Float) {
             from = PointF(f.x, f.y); to = PointF(t.x, t.y); sqSize = sq
         }
-
         fun clear() { from = null; to = null }
 
         override fun onDraw(canvas: Canvas) {
