@@ -20,8 +20,9 @@ class ArrowOverlayService : Service() {
 
     private val stopReceiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context?, i: Intent?) {
-            ChessAccessibilityService.instance?.disableSelf()
+            ChessAccessibilityService.instance?.setActive(false)
             EngineCoordinator.stop()
+            ArrowOverlayRenderer.clear()
         }
     }
 
@@ -54,7 +55,7 @@ class ArrowOverlayService : Service() {
             Notification.Builder(this, channelId)
                 .setSmallIcon(android.R.drawable.ic_dialog_info)
                 .setContentTitle("Abyss Chess")
-                .setContentText("Tap STOP if phone lags")
+                .setContentText("Tap STOP to stop engine and arrow")
                 .addAction(Notification.Action.Builder(null, "STOP", stopIntent).build())
                 .build()
         } else {
@@ -62,7 +63,7 @@ class ArrowOverlayService : Service() {
             Notification.Builder(this)
                 .setSmallIcon(android.R.drawable.ic_dialog_info)
                 .setContentTitle("Abyss Chess")
-                .setContentText("Tap STOP if phone lags")
+                .setContentText("Tap STOP to stop engine and arrow")
                 .addAction(Notification.Action.Builder(null, "STOP", stopIntent).build())
                 .build()
         }
