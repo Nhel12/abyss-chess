@@ -12,28 +12,28 @@ class PieceClassifier(context: Context) {
     private val appContext = context.applicationContext
     private val assetTemplates: List<Template> = loadAssetTemplates(appContext)
     private val learnedTemplates = mutableMapOf<String, FloatArray>()
-    private var emptyLightSig: FloatArray? = null
-    private var emptyDarkSig: FloatArray? = null
+    private var emptyLightEnergy: Float = 0f
+    private var emptyDarkEnergy: Float = 0f
     private var learnedReady = false
 
     companion object {
         private const val SIZE = 32
-        private const val EMPTY_SIM_THRESHOLD = 0.70f
-        private const val PIECE_MATCH_THRESHOLD = 0.45f
-        private const val ASSET_THRESHOLD = 0.55f
+        private const val PIECE_MATCH_THRESHOLD = 0.35f
+        private const val ASSET_THRESHOLD = 0.50f
         private const val CALIBRATION_ASSET = "calibration_board.png"
+        private const val EMPTY_ENERGY_MULT = 1.45f
     }
 
     private data class Template(val name: String, val sig: FloatArray)
-    private data class CellData(val sig: FloatArray, val lum: Float)
+    private data class CellData(val sig: FloatArray, val lum: Float, val energy: Float)
 
     fun isLearned(): Boolean = learnedReady
 
     fun reset() {
         learnedReady = false
         learnedTemplates.clear()
-        emptyLightSig = null
-        emptyDarkSig = null
+        emptyLightEnergy = 0f
+        emptyDarkEnergy = 0f
     }
 
     private fun loadAssetTemplates(ctx: Context): List<Template> {
@@ -85,7 +85,7 @@ class PieceClassifier(context: Context) {
         topLum /= 16f
         botLum /= 16f
 
-        if (abs(topLum - botLum) < 0.05f) return false
+        if (abs(topLum - botLum) < 5f) return false
 
         val topIsBlack = topLum < botLum
         val topColor = if (topIsBlack) "black" else "white"
@@ -101,24 +101,34 @@ class PieceClassifier(context: Context) {
             learnedTemplates["${botColor}_${backRank[f]}"] = data[56 + f].sig
         }
 
-        val lightList = mutableListOf<FloatArray>()
-        val darkList = mutableListOf<FloatArray>()
+        var lightSum = 0f
+        var lightCount = 0
+        var darkSum = 0f
+        var darkCount = 0
         for (r in 2..5) for (c in 0..7) {
             val idx = r * 8 + c
-            if ((r + c) % 2 == 0) lightList.add(data[idx].sig) else darkList.add(data[idx].sig)
+            if ((r + c) % 2 == 0) { lightSum += data[idx].energy; lightCount++ }
+            else { darkSum += data[idx].energy; darkCount++ }
         }
-        if (lightList.isEmpty() || darkList.isEmpty()) return false
+        if (lightCount == 0 || darkCount == 0) return false
 
-        emptyLightSig = average(lightList)
-        emptyDarkSig = average(darkList)
+        emptyLightEnergy = lightSum / lightCount
+        emptyDarkEnergy = darkSum / darkCount
+
+        // sanity: pieces must have higher energy than empties
+        var pieceEnergy = 0f
+        var pieceCount = 0
+        for (i in 0..15) { pieceEnergy += data[i].energy; pieceCount++ }
+        for (i in 48..63) { pieceEnergy += data[i].energy; pieceCount++ }
+        pieceEnergy /= pieceCount
+        val emptyAvg = (emptyLightEnergy + emptyDarkEnergy) / 2f
+        if (pieceEnergy < emptyAvg * 1.15f) return false
 
         learnedReady = true
         return true
     }
 
-    fun learnFromBoard(board: Bitmap): Boolean {
-        return loadCalibration(appContext)
-    }
+    fun learnFromBoard(board: Bitmap): Boolean = loadCalibration(appContext)
 
     fun classifyBoard(boardBitmap: Bitmap): String {
         val sqSize = boardBitmap.width / 8
@@ -135,11 +145,8 @@ class PieceClassifier(context: Context) {
     }
 
     private fun classifyFromData(cd: CellData, row: Int, col: Int): Char {
-        val emptySig = if ((row + col) % 2 == 0) emptyLightSig else emptyDarkSig
-        if (emptySig != null) {
-            val emptySim = ncc(cd.sig, emptySig)
-            if (emptySim > EMPTY_SIM_THRESHOLD) return ' '
-        }
+        val emptyE = if ((row + col) % 2 == 0) emptyLightEnergy else emptyDarkEnergy
+        if (emptyE > 0f && cd.energy < emptyE * EMPTY_ENERGY_MULT) return ' '
 
         var bestScore = -1f
         var bestName = ""
@@ -211,14 +218,6 @@ class PieceClassifier(context: Context) {
         }
     }
 
-    private fun average(list: List<FloatArray>): FloatArray {
-        val out = FloatArray(list[0].size)
-        for (arr in list) for (i in arr.indices) out[i] += arr[i]
-        val n = list.size.toFloat()
-        for (i in out.indices) out[i] /= n
-        return out
-    }
-
     private fun analyzeCell(src: Bitmap): CellData {
         val gray = FloatArray(SIZE * SIZE)
         var lumSum = 0f
@@ -249,21 +248,26 @@ class PieceClassifier(context: Context) {
         for (i in gray.indices) if (gray[i] < 0f) gray[i] = fill
 
         val edge = FloatArray(SIZE * SIZE)
+        var sumEdge = 0f
         for (y in 1 until SIZE - 1) for (x in 1 until SIZE - 1) {
             val gx = gray[(y - 1) * SIZE + (x - 1)] * -1 + gray[(y - 1) * SIZE + (x + 1)] * 1 +
                     gray[y * SIZE + (x - 1)] * -2 + gray[y * SIZE + (x + 1)] * 2 +
                     gray[(y + 1) * SIZE + (x - 1)] * -1 + gray[(y + 1) * SIZE + (x + 1)] * 1
             val gy = gray[(y - 1) * SIZE + (x - 1)] * -1 + gray[(y - 1) * SIZE + x] * -2 + gray[(y - 1) * SIZE + (x + 1)] * -1 +
                     gray[(y + 1) * SIZE + (x - 1)] * 1 + gray[(y + 1) * SIZE + x] * 2 + gray[(y + 1) * SIZE + (x + 1)] * 1
-            edge[y * SIZE + x] = sqrt(gx * gx + gy * gy)
+            val mag = sqrt(gx * gx + gy * gy)
+            edge[y * SIZE + x] = mag
+            sumEdge += mag
         }
+
+        val energy = sumEdge / (SIZE * SIZE)
 
         var max = 0f
         for (v in edge) if (v > max) max = v
         if (max > 0f) for (i in edge.indices) edge[i] = edge[i] / max
 
-        val lum = if (validCount > 0) validSum / validCount else 0f
-        return CellData(edge, lum)
+        val lum = if (validCount > 0) validSum / validCount * 255f else 0f
+        return CellData(edge, lum, energy)
     }
 
     private fun ncc(a: FloatArray, b: FloatArray): Float {
