@@ -3,24 +3,21 @@ package com.abyss.chess
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.Context
-import android.content.Intent
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityManager
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
 class ChessAccessibilityService : AccessibilityService() {
     private var lastSignature: String? = null
     private val parsing = AtomicBoolean(false)
-    private val scope = CoroutineScope(Dispatchers.Default)
+    private val executor = Executors.newSingleThreadExecutor()
     @Volatile private var lastParseMs = 0L
+    @Volatile private var parseTimeMs = 0L
 
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
-        runCatching { startService(Intent(this, ArrowOverlayService::class.java)) }
         EngineCoordinator.statusText = "Accessibility connected"
     }
 
@@ -28,32 +25,37 @@ class ChessAccessibilityService : AccessibilityService() {
         if (event == null) return
         val pkg = event.packageName?.toString() ?: return
         if (pkg != "com.chess") return
+        val type = event.eventType
+        if (type != AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED &&
+            type != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
 
         val now = System.currentTimeMillis()
-        if (now - lastParseMs < 150) return
+        if (now - lastParseMs < 1500) return
         if (!parsing.compareAndSet(false, true)) return
         lastParseMs = now
 
-        val root = rootInActiveWindow
-        if (root == null) { parsing.set(false); return }
-
-        scope.launch {
+        executor.execute {
+            val t0 = System.currentTimeMillis()
             try {
-                val state = BoardState.fromAccessibility(root) ?: return@launch
-                if (state.signature == lastSignature) {
-                    EngineCoordinator.onBoardState(state, this@ChessAccessibilityService, force = true)
-                    return@launch
-                }
+                val root = rootInActiveWindow ?: return@execute
+                val state = BoardState.fromAccessibility(root) ?: return@execute
+                if (state.signature == lastSignature) return@execute
                 lastSignature = state.signature
-                EngineCoordinator.onBoardState(state, this@ChessAccessibilityService, force = false)
+                EngineCoordinator.onBoardState(state, this, force = false)
             } catch (_: Throwable) {
             } finally {
+                parseTimeMs = System.currentTimeMillis() - t0
                 parsing.set(false)
             }
         }
     }
 
     override fun onInterrupt() {}
+
+    override fun onDestroy() {
+        runCatching { executor.shutdownNow() }
+        super.onDestroy()
+    }
 
     companion object {
         @Volatile var instance: ChessAccessibilityService? = null
