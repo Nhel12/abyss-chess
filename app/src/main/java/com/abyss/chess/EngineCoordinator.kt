@@ -104,6 +104,21 @@ object EngineCoordinator {
         statusText = "Arrow: ${if (ArrowOverlayRenderer.enabled) "ON" else "OFF"}"
     }
 
+    fun toggleAntiBlunder() {
+        EloManager.antiBlunder = !EloManager.antiBlunder
+        statusText = "AntiBlunder: ${if (EloManager.antiBlunder) "ON" else "OFF"}"
+    }
+
+    fun toggleAntiMiss() {
+        EloManager.antiMiss = !EloManager.antiMiss
+        statusText = "AntiMiss: ${if (EloManager.antiMiss) "ON" else "OFF"}"
+    }
+
+    fun toggleHumanizer() {
+        EloManager.humanizer = !EloManager.humanizer
+        statusText = "Humanizer: ${if (EloManager.humanizer) "ON" else "OFF"}"
+    }
+
     fun isStarted(): Boolean = engineReady.get()
     fun isLearned(): Boolean = true
 
