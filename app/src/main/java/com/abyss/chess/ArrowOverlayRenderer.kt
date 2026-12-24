@@ -20,7 +20,6 @@ object ArrowOverlayRenderer {
     private val main = Handler(Looper.getMainLooper())
     private var wm: WindowManager? = null
     private var view: ArrowView? = null
-    private var params: WindowManager.LayoutParams? = null
     private var added = false
     @Volatile var lastError: String = ""
     @Volatile var enabled: Boolean = true
@@ -28,7 +27,6 @@ object ArrowOverlayRenderer {
     private var lastFrom: PointF? = null
     private var lastTo: PointF? = null
     private var lastSq: Float = 100f
-
     private var drawnFrom: PointF? = null
     private var drawnTo: PointF? = null
     private var drawnSq: Float = -1f
@@ -65,29 +63,6 @@ object ArrowOverlayRenderer {
             if (!enabled) { clearInternal(); return@post }
             ensureOnMain(app)
             val v = view ?: return@post
-            val w = wm ?: return@post
-            val p = params ?: return@post
-
-            val pad = sqSize * 0.9f
-            val left = minOf(f.x, t.x) - pad
-            val top = minOf(f.y, t.y) - pad
-            val right = maxOf(f.x, t.x) + pad
-            val bottom = maxOf(f.y, t.y) + pad
-
-            val dm = app.resources.displayMetrics
-            val cl = left.coerceIn(0f, dm.widthPixels.toFloat())
-            val ct = top.coerceIn(0f, dm.heightPixels.toFloat())
-            val cr = right.coerceIn(0f, dm.widthPixels.toFloat())
-            val cb = bottom.coerceIn(0f, dm.heightPixels.toFloat())
-            val wd = (cr - cl).toInt().coerceAtLeast(1)
-            val ht = (cb - ct).toInt().coerceAtLeast(1)
-
-            p.x = cl.toInt()
-            p.y = ct.toInt()
-            p.width = wd
-            p.height = ht
-            runCatching { w.updateViewLayout(v, p) }
-
             val same = drawnFrom != null && drawnTo != null &&
                     kotlin.math.abs(drawnFrom!!.x - f.x) < 0.5f &&
                     kotlin.math.abs(drawnFrom!!.y - f.y) < 0.5f &&
@@ -95,7 +70,6 @@ object ArrowOverlayRenderer {
                     kotlin.math.abs(drawnTo!!.y - t.y) < 0.5f &&
                     kotlin.math.abs(drawnSq - sqSize) < 0.5f
             if (same && !cleared) return@post
-
             v.setArrow(f, t, sqSize)
             v.invalidate()
             drawnFrom = f; drawnTo = t; drawnSq = sqSize
@@ -121,18 +95,16 @@ object ArrowOverlayRenderer {
             val w = app.getSystemService(Context.WINDOW_SERVICE) as WindowManager
             val v = ArrowView(app)
             val p = WindowManager.LayoutParams(
-                1, 1,
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.MATCH_PARENT,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                         or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
                         or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                 PixelFormat.TRANSLUCENT
-            ).apply {
-                gravity = Gravity.TOP or Gravity.START
-                x = 0; y = 0
-            }
+            ).apply { gravity = Gravity.TOP or Gravity.START }
             w.addView(v, p)
-            wm = w; view = v; params = p; added = true; lastError = ""
+            wm = w; view = v; added = true; lastError = ""
         } catch (t: Throwable) {
             lastError = t.message ?: t.javaClass.simpleName
         }
