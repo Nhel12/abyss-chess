@@ -23,7 +23,7 @@ data class BoardState(
             if (root == null) return null
             val pieces = mutableMapOf<String, Char>()
             val rects = mutableMapOf<String, Rect>()
-            var sideToMove: Boolean? = null
+            var sideToMoveLabel: Boolean? = null
             val signatures = mutableListOf<String>()
             val diagLabels = mutableListOf<String>()
 
@@ -70,7 +70,7 @@ data class BoardState(
                     }
 
                     TO_MOVE_RE.find(label)?.let { m ->
-                        sideToMove = m.groupValues[1].equals("White", true)
+                        sideToMoveLabel = m.groupValues[1].equals("White", true)
                     }
                 }
                 for (i in 0 until node.childCount) walk(node.getChild(i))
@@ -87,12 +87,26 @@ data class BoardState(
                 return BoardState(pieces, true, true, rects, "", "diag|$diag")
             }
 
-            val a1 = rects["a1"]
-            val a8 = rects["a8"]
-            val whiteBottom = if (a1 != null && a8 != null) a1.centerY() > a8.centerY() else true
-            val playerIsWhite = whiteBottom
+            // Player color = color of pieces at the bottom of the board.
+            val pieceRects = pieces.keys.mapNotNull { sq -> rects[sq]?.let { sq to it.centerY() } }
+            val playerIsWhite: Boolean = if (pieceRects.size >= 4) {
+                val sorted = pieceRects.sortedByDescending { it.second }
+                val bottomSquares = sorted.take(16).map { it.first }
+                var whiteCnt = 0
+                var blackCnt = 0
+                for (sq in bottomSquares) {
+                    val p = pieces[sq] ?: continue
+                    if (p.isUpperCase()) whiteCnt++ else blackCnt++
+                }
+                whiteCnt >= blackCnt
+            } else {
+                val a1 = rects["a1"]; val a8 = rects["a8"]
+                if (a1 != null && a8 != null) a1.centerY() > a8.centerY() else true
+            }
 
-            val stm = sideToMove ?: true
+            // If tree gives "Black to move", use it. If not, default to player's turn
+            // (EngineCoordinator corrects it via board diff on next state).
+            val stm = sideToMoveLabel ?: playerIsWhite
             val fen = buildFen(pieces, stm)
             val sig = (if (stm) "w" else "b") + "|" + signatures.sorted().joinToString(",")
             return BoardState(pieces, stm, playerIsWhite, rects, fen, sig)
