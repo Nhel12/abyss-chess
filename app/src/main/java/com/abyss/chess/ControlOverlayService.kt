@@ -45,6 +45,7 @@ class ControlOverlayService : Service() {
 
     private var autoCollapsedOnce = false
     private var isEditingElo = false
+    private var suppressFocus = false
 
     private val handler = Handler(Looper.getMainLooper())
     private val statusUpdater = object : Runnable {
@@ -53,6 +54,10 @@ class ControlOverlayService : Service() {
             val seen = EngineCoordinator.boardLastSeenMs
             if (seen > 0L && now - seen > 4000L) {
                 EngineCoordinator.onBoardStale()
+            }
+
+            if (isEditingElo && eloInput?.isFocused != true) {
+                releasePanelFocus()
             }
 
             val src = if (EngineCoordinator.captureActive) "CAP" else "AX"
@@ -213,13 +218,14 @@ class ControlOverlayService : Service() {
             setPadding(dp(4), dp(2), dp(4), dp(2))
             setText(EngineCoordinator.targetElo.toString())
             setOnFocusChangeListener { _, hasFocus ->
+                if (suppressFocus) return@setOnFocusChangeListener
                 isEditingElo = hasFocus
                 setPanelFocusable(hasFocus)
             }
             setOnEditorActionListener { _, actionId, _ ->
                 if (actionId == EditorInfo.IME_ACTION_DONE) {
                     applyEloInput()
-                    clearFocus()
+                    releasePanelFocus()
                     true
                 } else false
             }
@@ -248,7 +254,7 @@ class ControlOverlayService : Service() {
         val eloSetBtn = compactBtn("Set").apply {
             setOnClickListener {
                 applyEloInput()
-                eloInput?.clearFocus()
+                releasePanelFocus()
             }
         }
 
@@ -389,6 +395,18 @@ class ControlOverlayService : Service() {
         }
     }
 
+    private fun releasePanelFocus() {
+        isEditingElo = false
+        suppressFocus = true
+        try {
+            eloInput?.clearFocus()
+            root?.clearFocus()
+        } finally {
+            suppressFocus = false
+        }
+        setPanelFocusable(false)
+    }
+
     private fun applyEloInput() {
         val txt = eloInput?.text?.toString()?.trim() ?: return
         val v = txt.toIntOrNull() ?: return
@@ -397,6 +415,7 @@ class ControlOverlayService : Service() {
         eloLabel?.text = "Elo $clamped"
         eloSlider?.progress = (clamped - 100).coerceIn(0, 3100)
         eloInput?.setText(clamped.toString())
+        EngineCoordinator.onSettingsChanged()
     }
 
     private fun buildInfoSection(): LinearLayout {
@@ -493,12 +512,10 @@ class ControlOverlayService : Service() {
     }
 
     private fun minimize() {
+        releasePanelFocus()
         expandedView?.visibility = View.GONE
         collapsedView?.visibility = View.VISIBLE
         EngineCoordinator.panelExpanded = false
-        if (eloInput?.isFocused == true) {
-            eloInput?.clearFocus()
-        }
     }
 
     private fun expand() {
@@ -508,6 +525,7 @@ class ControlOverlayService : Service() {
     }
 
     override fun onDestroy() {
+        releasePanelFocus()
         handler.removeCallbacks(statusUpdater)
         root?.let { runCatching { wm.removeView(it) } }
         root = null
