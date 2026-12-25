@@ -97,13 +97,13 @@ object EngineCoordinator {
     }
 
     fun onBoardInvalid() {
-        if (arrowCleared && lastMove == null) return
+        if (arrowCleared && arrowInvalidated) return
         ArrowOverlayRenderer.clear()
         arrowCleared = true
-        arrowInvalidated = false
+        arrowInvalidated = true
         arrowSignature = null
-        lastMove = null
-        lastFen = null
+        latestSeenSignature = null
+        analysisGeneration++
         statusText = "Sync..."
     }
 
@@ -242,36 +242,41 @@ object EngineCoordinator {
             return
         }
         latestSeenSignature = signature
-        if (signature == lastProcessedSignature) return
+        if (signature == lastProcessedSignature) {
+            if (arrowInvalidated) {
+                restoreArrowIfUnchanged(signature)
+            }
+            return
+        }
         if (arrowCleared) return
         ArrowOverlayRenderer.clear()
         arrowCleared = true
         arrowInvalidated = true
         arrowSignature = null
-        lastMove = null
         statusText = "Sync..."
     }
 
-    fun restoreArrowIfUnchanged(signature: String) {
-        if (!arrowInvalidated) return
-        if (signature != lastProcessedSignature) return
-        arrowInvalidated = false
-        if (!arrowCleared) return
-        val st = lastState ?: return
-        if (st.signature != signature) return
-        val mv = lastMove ?: return
-        if (mv.length < 4) return
-        val ctx = appCtx ?: return
+    fun restoreArrowIfUnchanged(signature: String): Boolean {
+        if (!arrowInvalidated) return true
+        if (signature != lastProcessedSignature) return false
+        val st = lastState ?: return false
+        if (st.signature != signature) return false
+        val mv = lastMove
+        if (mv == null || mv.length < 4) return false
+        val ctx = appCtx ?: return false
         val fromSq = mv.substring(0, 2)
         val toSq = mv.substring(2, 4)
-        val fromRect = st.squareRects[fromSq] ?: return
-        val toRect = st.squareRects[toSq] ?: return
+        val fromRect = st.squareRects[fromSq] ?: return false
+        val toRect = st.squareRects[toSq] ?: return false
+        arrowInvalidated = false
+        if (!arrowCleared) return true
         val fromPt = PointF(fromRect.exactCenterX(), fromRect.exactCenterY())
         val toPt = PointF(toRect.exactCenterX(), toRect.exactCenterY())
         ArrowOverlayRenderer.setArrow(ctx, fromPt, toPt, fromRect.width().toFloat())
         arrowCleared = false
         arrowSignature = signature
         statusText = "Play $fromSq → $toSq"
+        return true
     }
 
     fun onBoardState(state: BoardState, context: Context, force: Boolean = false) {
@@ -283,7 +288,6 @@ object EngineCoordinator {
 
         val app = context.applicationContext
         appCtx = app
-        lastState = state
 
         if (!engineReady.get()) {
             pendingState = state
@@ -291,27 +295,24 @@ object EngineCoordinator {
             return
         }
 
-        // Any new signature invalidates the current arrow immediately.
-        if (!arrowCleared && arrowSignature != null && state.signature != arrowSignature) {
-            ArrowOverlayRenderer.clear()
-            arrowCleared = true
-            arrowInvalidated = false
-            arrowSignature = null
-            lastMove = null
-            statusText = "Sync..."
-        }
-
         val sig = state.signature
-        if (sig != lastProcessedSignature && !arrowCleared) {
-            ArrowOverlayRenderer.clear()
-            arrowCleared = true
+        var doForce = force
+
+        if (sig == lastProcessedSignature) {
+            if (arrowInvalidated) {
+                if (restoreArrowIfUnchanged(sig)) return
+                doForce = true
+            } else {
+                return
+            }
+        } else {
+            if (!arrowCleared) {
+                ArrowOverlayRenderer.clear()
+                arrowCleared = true
+                arrowSignature = null
+                statusText = "Sync..."
+            }
             arrowInvalidated = true
-            arrowSignature = null
-            lastMove = null
-            statusText = "Sync..."
-        } else if (arrowInvalidated && sig == lastProcessedSignature && !force) {
-            restoreArrowIfUnchanged(sig)
-            return
         }
 
         if (isStartPosition(state.placement)) {
@@ -327,7 +328,7 @@ object EngineCoordinator {
         var gen = 0L
         var sideWhite: Boolean = state.sideToMove
         synchronized(lock) {
-            if (!force && sig == lastProcessedSignature) return
+            if (!doForce && sig == lastProcessedSignature) return
             val ti = inferTurn(state)
             val tr = resolveTurn(state, ti)
             sideWhite = tr.sideWhite
@@ -344,6 +345,7 @@ object EngineCoordinator {
             }
             busy.set(true)
             lastProcessedSignature = sig
+            lastState = state
         }
 
         CoroutineScope(Dispatchers.Default).launch {
