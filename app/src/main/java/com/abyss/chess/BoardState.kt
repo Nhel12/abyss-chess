@@ -8,6 +8,7 @@ data class BoardState(
     val sideToMove: Boolean,
     val turnKnown: Boolean,
     val playerIsWhite: Boolean,
+    val orientationKnown: Boolean,
     val squareRects: Map<String, Rect>,
     val fen: String,
     val signature: String
@@ -99,11 +100,11 @@ data class BoardState(
 
             if (pieces.isEmpty() && rects.isEmpty()) {
                 val diag = "pieces=0 rects=0 nodes=$visited sample=${diagLabels.take(5).joinToString(" | ")}"
-                return BoardState(emptyMap(), true, false, true, emptyMap(), "", "diag|$diag")
+                return BoardState(emptyMap(), true, false, true, false, emptyMap(), "", "diag|$diag")
             }
             if (rects.size < 16) {
                 val diag = "pieces=${pieces.size} rects=${rects.size} nodes=$visited sample=${diagLabels.take(5).joinToString(" | ")}"
-                return BoardState(pieces, true, false, true, rects, "", "diag|$diag")
+                return BoardState(pieces, true, false, true, false, rects, "", "diag|$diag")
             }
 
             var whiteYSum = 0f
@@ -121,19 +122,24 @@ data class BoardState(
                     blackCnt++
                 }
             }
-            val playerIsWhite: Boolean = if (whiteCnt >= 4 && blackCnt >= 4) {
+
+            // Preferred signal: a1/a8 screen orientation — a1 at bottom means White at bottom.
+            val a1 = rects["a1"]
+            val a8 = rects["a8"]
+            val orientationKnown = a1 != null && a8 != null
+            val orientationWhiteBottom: Boolean? = if (orientationKnown) a1!!.centerY() > a8!!.centerY() else null
+
+            val playerIsWhite: Boolean = orientationWhiteBottom ?: if (whiteCnt >= 4 && blackCnt >= 4) {
                 (whiteYSum / whiteCnt) > (blackYSum / blackCnt)
             } else {
-                val a1 = rects["a1"]
-                val a8 = rects["a8"]
-                if (a1 != null && a8 != null) a1.centerY() > a8.centerY() else true
+                true
             }
 
             val turnKnown = sideToMove != null
             val stm = sideToMove ?: playerIsWhite
             val fen = buildFen(pieces, stm)
             val sig = (if (stm) "w" else "b") + "|" + pieces.entries.sortedBy { it.key }.joinToString(",") { "${it.key}${it.value}" }
-            return BoardState(pieces, stm, turnKnown, playerIsWhite, rects, fen, sig)
+            return BoardState(pieces, stm, turnKnown, playerIsWhite, orientationKnown, rects, fen, sig)
         }
 
         private fun buildFen(pieces: Map<String, Char>, whiteToMove: Boolean): String {
