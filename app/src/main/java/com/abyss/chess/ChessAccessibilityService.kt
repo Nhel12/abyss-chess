@@ -12,6 +12,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 class ChessAccessibilityService : AccessibilityService() {
     private var lastSignature: String? = null
+    private var pendingSignature: String? = null
+    private var pendingSince = 0L
     private val parsing = AtomicBoolean(false)
     private val executor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -35,38 +37,44 @@ class ChessAccessibilityService : AccessibilityService() {
         val type = event.eventType
         if (type != AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED &&
             type != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
-        requestParse(0)
-    }
 
-    private fun requestParse(delayMs: Long) {
         val now = System.currentTimeMillis()
-        if (now - lastParseMs < 700) return
+        if (now - lastParseMs < 500) return
         if (!parsing.compareAndSet(false, true)) return
         lastParseMs = now
 
-        val run = Runnable {
-            executor.execute {
-                try {
-                    val root = rootInActiveWindow
-                    if (root == null) {
-                        scheduleRetry()
-                        return@execute
-                    }
-                    val state = BoardState.fromAccessibility(root)
-                    if (state == null || state.signature.startsWith("diag|")) {
-                        scheduleRetry()
-                        return@execute
-                    }
-                    if (state.signature == lastSignature) return@execute
-                    lastSignature = state.signature
-                    EngineCoordinator.onBoardState(state, this, force = false)
-                } catch (_: Throwable) {
-                } finally {
-                    parsing.set(false)
+        executor.execute {
+            try {
+                val root = rootInActiveWindow
+                if (root == null) {
+                    scheduleRetry()
+                    return@execute
                 }
+                val state = BoardState.fromAccessibility(root)
+                if (state == null || state.signature.startsWith("diag|")) {
+                    scheduleRetry()
+                    return@execute
+                }
+
+                EngineCoordinator.noteBoardSeen()
+
+                val sig = state.signature
+                val now2 = System.currentTimeMillis()
+                if (sig != pendingSignature) {
+                    pendingSignature = sig
+                    pendingSince = now2
+                    return@execute
+                }
+                if (now2 - pendingSince < 700L) return@execute
+                if (sig == lastSignature) return@execute
+
+                lastSignature = sig
+                EngineCoordinator.onBoardState(state, this, force = false)
+            } catch (_: Throwable) {
+            } finally {
+                parsing.set(false)
             }
         }
-        if (delayMs > 0) mainHandler.postDelayed(run, delayMs) else run.run()
     }
 
     private fun scheduleRetry() {
@@ -80,8 +88,17 @@ class ChessAccessibilityService : AccessibilityService() {
                         val root = rootInActiveWindow ?: return@execute
                         val state = BoardState.fromAccessibility(root) ?: return@execute
                         if (state.signature.startsWith("diag|")) return@execute
-                        if (state.signature == lastSignature) return@execute
-                        lastSignature = state.signature
+                        EngineCoordinator.noteBoardSeen()
+                        val sig = state.signature
+                        val now2 = System.currentTimeMillis()
+                        if (sig != pendingSignature) {
+                            pendingSignature = sig
+                            pendingSince = now2
+                            return@execute
+                        }
+                        if (now2 - pendingSince < 700L) return@execute
+                        if (sig == lastSignature) return@execute
+                        lastSignature = sig
                         EngineCoordinator.onBoardState(state, this, force = false)
                     } catch (_: Throwable) {
                     } finally {
@@ -89,7 +106,7 @@ class ChessAccessibilityService : AccessibilityService() {
                     }
                 }
             }
-        }, 350)
+        }, 300)
     }
 
     override fun onInterrupt() {}
