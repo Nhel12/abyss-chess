@@ -1,7 +1,7 @@
 package com.abyss.chess
 
 object AppInfo {
-    const val VERSION_NAME: String = "V174"
+    const val VERSION_NAME: String = "V176"
 
     val whatsNew: List<String> = listOf(
         "Turn gate bootstrap fix — 'Sync turn...' no longer freezes on first frame",
