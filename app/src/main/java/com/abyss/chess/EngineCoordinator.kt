@@ -429,11 +429,18 @@ object EngineCoordinator {
             return TurnRes(ti.sideWhite, true, true)
         }
 
+        val accSide = acceptedSideToMove
+
         // Label missing and placement unchanged since the last accepted state:
         // reuse the last reliable side instead of stalling on "Sync turn...".
-        val accSide = acceptedSideToMove
         if (ti.samePlacement && accSide != null) {
             return TurnRes(accSide, true, false)
+        }
+
+        // Bootstrap: no accepted baseline yet. Accept once so the baseline
+        // exists; otherwise every frame compares against null and stalls forever.
+        if (acceptedPlacement == null) {
+            return TurnRes(state.sideToMove, true, true)
         }
 
         return TurnRes(ti.sideWhite, false, false)
