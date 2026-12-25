@@ -1,113 +1,130 @@
 <?xml version="1.0" encoding="utf-8"?>
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
+    android:orientation="vertical"
     android:background="#0B1016">
 
-    <LinearLayout
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:padding="20dp">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Abyss Chess"
+                android:textColor="#FFFFFF"
+                android:textSize="24sp"
+                android:textStyle="bold"
+                android:paddingBottom="16dp"/>
+
+            <TextView
+                android:id="@+id/eloLabel"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Engine strength: 2000 ELO"
+                android:textColor="#7CFF7C"
+                android:textSize="15sp"/>
+
+            <SeekBar
+                android:id="@+id/eloSlider"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"/>
+
+            <TextView
+                android:id="@+id/depthLabel"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Search depth: 12"
+                android:textColor="#7CFF7C"
+                android:textSize="15sp"/>
+
+            <SeekBar
+                android:id="@+id/depthSlider"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"/>
+
+            <TextView
+                android:id="@+id/timeLabel"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Thinking time: 500 ms"
+                android:textColor="#7CFF7C"
+                android:textSize="15sp"/>
+
+            <SeekBar
+                android:id="@+id/timeSlider"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"/>
+
+            <Switch
+                android:id="@+id/autoAnalysisSwitch"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Auto analyze every move"
+                android:textColor="#FFFFFF"
+                android:checked="true"
+                android:paddingTop="8dp"
+                android:paddingBottom="8dp"/>
+
+            <Switch
+                android:id="@+id/autoColorSwitch"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Auto detect my color"
+                android:textColor="#FFFFFF"
+                android:checked="true"
+                android:paddingBottom="8dp"/>
+
+            <Button
+                android:id="@+id/btnStartEngine"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="START ENGINE (CHEAT)"/>
+
+            <Button
+                android:id="@+id/btnStartCapture"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="START SCREEN CAPTURE"/>
+
+            <Button
+                android:id="@+id/btnOverlay"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="SHOW FLOATING PANEL"/>
+
+            <Button
+                android:id="@+id/btnStop"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="STOP EVERYTHING"/>
+
+            <TextView
+                android:id="@+id/statusLabel"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Ready"
+                android:textColor="#AAAAAA"
+                android:textSize="14sp"
+                android:paddingTop="16dp"/>
+        </LinearLayout>
+    </ScrollView>
+
+    <TextView
+        android:id="@+id/instructionsLabel"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="vertical"
-        android:padding="20dp">
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="Abyss Chess"
-            android:textColor="#FFFFFF"
-            android:textSize="24sp"
-            android:textStyle="bold"
-            android:paddingBottom="16dp"/>
-
-        <TextView
-            android:id="@+id/eloLabel"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="Engine strength: 2000 ELO"
-            android:textColor="#7CFF7C"
-            android:textSize="15sp"/>
-
-        <SeekBar
-            android:id="@+id/eloSlider"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"/>
-
-        <TextView
-            android:id="@+id/depthLabel"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="Search depth: 12"
-            android:textColor="#7CFF7C"
-            android:textSize="15sp"/>
-
-        <SeekBar
-            android:id="@+id/depthSlider"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"/>
-
-        <TextView
-            android:id="@+id/timeLabel"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="Thinking time: 500 ms"
-            android:textColor="#7CFF7C"
-            android:textSize="15sp"/>
-
-        <SeekBar
-            android:id="@+id/timeSlider"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"/>
-
-        <Switch
-            android:id="@+id/autoAnalysisSwitch"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="Auto analyze every move"
-            android:textColor="#FFFFFF"
-            android:checked="true"
-            android:paddingTop="8dp"
-            android:paddingBottom="8dp"/>
-
-        <Switch
-            android:id="@+id/autoColorSwitch"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="Auto detect my color"
-            android:textColor="#FFFFFF"
-            android:checked="true"
-            android:paddingBottom="8dp"/>
-
-        <Button
-            android:id="@+id/btnStartEngine"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="START ENGINE (CHEAT)"/>
-
-        <Button
-            android:id="@+id/btnStartCapture"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="START SCREEN CAPTURE"/>
-
-        <Button
-            android:id="@+id/btnOverlay"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="SHOW FLOATING PANEL"/>
-
-        <Button
-            android:id="@+id/btnStop"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="STOP EVERYTHING"/>
-
-        <TextView
-            android:id="@+id/statusLabel"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="Ready"
-            android:textColor="#AAAAAA"
-            android:textSize="14sp"
-            android:paddingTop="16dp"/>
-    </LinearLayout>
-</ScrollView>
+        android:textColor="#CCCCCC"
+        android:textSize="12sp"
+        android:padding="12dp"
+        android:background="#101820"
+        android:lineSpacingExtra="2dp"/>
+</LinearLayout>
