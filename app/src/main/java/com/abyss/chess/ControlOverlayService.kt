@@ -234,7 +234,7 @@ class ControlOverlayService : Service() {
                     val elo = p + 100
                     EngineCoordinator.targetElo = elo
                     eloLabel?.text = "Elo $elo"
-                    if (fromUser && eloInput != null && !eloInput!!.hasFocus) {
+                    if (fromUser && eloInput != null && !eloInput!!.isFocused) {
                         eloInput?.setText(elo.toString())
                     }
                 }
@@ -496,7 +496,7 @@ class ControlOverlayService : Service() {
         expandedView?.visibility = View.GONE
         collapsedView?.visibility = View.VISIBLE
         EngineCoordinator.panelExpanded = false
-        if (eloInput?.hasFocus() == true) {
+        if (eloInput?.isFocused == true) {
             eloInput?.clearFocus()
         }
     }
