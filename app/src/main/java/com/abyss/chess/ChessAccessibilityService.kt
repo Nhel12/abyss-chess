@@ -25,7 +25,7 @@ class ChessAccessibilityService : AccessibilityService() {
         override fun run() {
             if (!active) return
             pollActiveWindow()
-            mainHandler.postDelayed(this, 1500L)
+            mainHandler.postDelayed(this, 800L)
         }
     }
 
@@ -75,7 +75,7 @@ class ChessAccessibilityService : AccessibilityService() {
 
     private fun requestParse() {
         val now = System.currentTimeMillis()
-        if (now - lastParseMs < 500L) return
+        if (now - lastParseMs < 300L) return
         if (!parsing.compareAndSet(false, true)) return
         lastParseMs = now
 
@@ -99,7 +99,7 @@ class ChessAccessibilityService : AccessibilityService() {
                     pendingSince = now2
                     return@execute
                 }
-                if (now2 - pendingSince < 700L) return@execute
+                if (now2 - pendingSince < 350L) return@execute
                 if (sig == lastSignature) return@execute
 
                 lastSignature = sig
@@ -129,7 +129,7 @@ class ChessAccessibilityService : AccessibilityService() {
                             pendingSince = now2
                             return@execute
                         }
-                        if (now2 - pendingSince < 700L) return@execute
+                        if (now2 - pendingSince < 350L) return@execute
                         if (sig == lastSignature) return@execute
                         lastSignature = sig
                         EngineCoordinator.onBoardState(state, this, force = false)
@@ -139,7 +139,7 @@ class ChessAccessibilityService : AccessibilityService() {
                     }
                 }
             }
-        }, 300)
+        }, 250)
     }
 
     override fun onInterrupt() {}
