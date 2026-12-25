@@ -1,7 +1,7 @@
 package com.abyss.chess
 
 object AppInfo {
-    const val VERSION_NAME: String = "V200"
+    const val VERSION_NAME: String = "V202"
 
     val instructionsText: String = """
 ABYSS CHESS — SETUP
