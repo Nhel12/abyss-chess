@@ -3,6 +3,8 @@ package com.abyss.chess
 import android.content.Context
 import android.content.Intent
 import android.graphics.PointF
+import android.os.Handler
+import android.os.Looper
 import com.github.bhlangonijr.chesslib.Board
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -15,6 +17,7 @@ object EngineCoordinator {
     private val engineStarting = AtomicBoolean(false)
     private val busy = AtomicBoolean(false)
     private val lock = Any()
+    private val main = Handler(Looper.getMainLooper())
 
     @Volatile var targetElo: Int = 2000
     @Volatile var depth: Int = 14
@@ -125,26 +128,29 @@ object EngineCoordinator {
         statusText = "Starting engine..."
 
         CoroutineScope(Dispatchers.IO).launch {
+            var started = false
             try {
                 engine.start(app.applicationInfo.nativeLibraryDir)
                 engineReady.set(true)
+                started = true
                 ChessAccessibilityService.instance?.setActive(true)
                 statusText = if (ChessAccessibilityService.isEnabled(app)) {
                     "Accessibility ready"
                 } else {
                     "Enable Accessibility"
                 }
-
-                val ps = pendingState
-                if (ps != null) {
-                    pendingState = null
-                    onBoardState(ps, app)
-                }
             } catch (t: Throwable) {
                 engineReady.set(false)
                 statusText = "Engine failed: ${t.message}"
             } finally {
                 engineStarting.set(false)
+            }
+            if (started) {
+                val ps = pendingState
+                pendingState = null
+                if (ps != null) {
+                    main.post { onBoardState(ps, app, force = true) }
+                }
             }
         }
         return false
@@ -393,6 +399,12 @@ object EngineCoordinator {
                     if (gen != analysisGeneration) return@launch
                     if (!isLegalUci(fen, computed)) {
                         statusText = "No legal move | $base2"
+                        ArrowOverlayRenderer.clear()
+                        arrowCleared = true
+                        arrowInvalidated = true
+                        arrowSignature = null
+                        lastMove = null
+                        lastFen = null
                         return@launch
                     }
 
@@ -414,8 +426,6 @@ object EngineCoordinator {
                 if (gen != analysisGeneration) return@launch
                 val seen = latestSeenSignature
                 if (seen != null && seen != state.signature) {
-                    // A newer signature appeared while thinking (animation flicker).
-                    // Mark invalid so this position restores or re-analyzes when it returns.
                     ArrowOverlayRenderer.clear()
                     arrowCleared = true
                     arrowInvalidated = true
@@ -436,6 +446,9 @@ object EngineCoordinator {
                 statusText = "Play $fromSq → $toSq | $base2"
             } catch (t: Throwable) {
                 statusText = "Err: ${t.message}"
+                arrowInvalidated = true
+                lastMove = null
+                lastFen = null
             } finally {
                 var q: BoardState? = null
                 var qc: Context? = null
