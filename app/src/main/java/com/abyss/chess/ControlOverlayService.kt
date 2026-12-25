@@ -49,7 +49,9 @@ class ControlOverlayService : Service() {
                 EngineCoordinator.onBoardStale()
             }
 
-            statusText?.text = "${EngineCoordinator.statusText}\nCap:OFF Lrn:yes"
+            val src = if (EngineCoordinator.captureActive) "CAP" else "AX"
+            val lrn = if (EngineCoordinator.isLearned()) "yes" else "no"
+            statusText?.text = "${EngineCoordinator.statusText}\nSrc:$src | Lrn:$lrn"
             val short = EngineCoordinator.statusText.substringBefore('\n')
             collapsedView?.text = "♞ $short"
             startBtn?.text = if (EngineCoordinator.isStarted()) "Stop" else "Start"
