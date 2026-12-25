@@ -1,7 +1,7 @@
 package com.abyss.chess
 
 object AppInfo {
-    const val VERSION_NAME: String = "V208"
+    const val VERSION_NAME: String = "V210"
 
     val instructionsText: String = """
 ABYSS CHESS — SETUP
@@ -16,6 +16,7 @@ ABYSS CHESS — SETUP
 """.trimIndent()
 
     val whatsNew: List<String> = listOf(
+        "Build fix — raised Gradle heap to 4g to stop APK packager OOM on native libs",
         "Build fix — added JitPack repository for chesslib dependency",
         "Build fix — added android.useAndroidX=true to gradle.properties",
         "Build fix — restored include(\":app\") so assembleDebug resolves the app module",
