@@ -14,6 +14,7 @@ object EngineCoordinator {
     private val engineReady = AtomicBoolean(false)
     private val engineStarting = AtomicBoolean(false)
     private val busy = AtomicBoolean(false)
+    private val lock = Any()
 
     @Volatile var targetElo: Int = 2000
     @Volatile var depth: Int = 14
@@ -26,15 +27,22 @@ object EngineCoordinator {
     @Volatile var panelExpanded: Boolean = true
     @Volatile var statusText: String = "Idle"
 
-    private var lastFen: String? = null
-    private var lastMove: String? = null
-    private var lastPlacement: Map<String, Char>? = null
-    private var lastSideToMove: Boolean? = null
+    @Volatile private var lastFen: String? = null
+    @Volatile private var lastMove: String? = null
+    @Volatile private var lastPlacement: Map<String, Char>? = null
+    @Volatile private var lastSideToMove: Boolean? = null
+    @Volatile private var lastProcessedSignature: String? = null
     @Volatile private var pendingState: BoardState? = null
+    @Volatile private var queuedState: BoardState? = null
+    @Volatile private var queuedContext: Context? = null
+    @Volatile private var lastState: BoardState? = null
+    @Volatile private var appCtx: Context? = null
     @Volatile private var arrowCleared = true
 
     @Volatile var boardLastSeenMs: Long = 0L
         private set
+
+    private data class TurnInfer(val sideWhite: Boolean, val changed: Boolean, val confident: Boolean)
 
     fun noteChessEvent() {
         boardLastSeenMs = System.currentTimeMillis()
@@ -55,6 +63,7 @@ object EngineCoordinator {
 
     fun ensureStarted(context: Context): Boolean {
         val app = context.applicationContext
+        appCtx = app
         runCatching { app.stopService(Intent(app, ScreenCaptureService::class.java)) }
         captureActive = false
         startOverlayService(app)
@@ -111,7 +120,11 @@ object EngineCoordinator {
         lastMove = null
         lastPlacement = null
         lastSideToMove = null
+        lastProcessedSignature = null
         pendingState = null
+        queuedState = null
+        queuedContext = null
+        lastState = null
         ArrowOverlayRenderer.clear()
         arrowCleared = true
         boardLastSeenMs = 0L
@@ -123,9 +136,23 @@ object EngineCoordinator {
         lastMove = null
         lastPlacement = null
         lastSideToMove = null
+        lastProcessedSignature = null
+        queuedState = null
+        queuedContext = null
         ArrowOverlayRenderer.clear()
         arrowCleared = true
         statusText = "Reset"
+    }
+
+    fun onSettingsChanged() {
+        lastFen = null
+        lastMove = null
+        arrowCleared = true
+        val st = lastState
+        val ctx = appCtx
+        if (st != null && ctx != null && engineReady.get()) {
+            onBoardState(st, ctx, force = true)
+        }
     }
 
     fun toggleColor() {
@@ -164,24 +191,35 @@ object EngineCoordinator {
         if (state.signature.startsWith("diag|")) return
         noteBoardSeen()
 
+        val app = context.applicationContext
+        appCtx = app
+        lastState = state
+
         if (!engineReady.get()) {
             pendingState = state
-            ensureStarted(context)
+            ensureStarted(app)
             return
+        }
+
+        synchronized(lock) {
+            if (!force && state.signature == lastProcessedSignature) return
+            if (busy.get()) {
+                queuedState = state
+                queuedContext = app
+                return
+            }
+            busy.set(true)
+            lastProcessedSignature = state.signature
         }
 
         val playerWhite = state.playerIsWhite
         userIsWhite = playerWhite
         autoColor = true
 
-        val inferred = inferSideToMove(state)
-        val sideWhite = if (state.turnKnown) state.sideToMove else inferred
+        val ti = inferTurn(state)
+        val sideWhite = ti.sideWhite
         lastSideToMove = sideWhite
 
-        if (busy.get()) return
-        busy.set(true)
-
-        val appContext = context.applicationContext
         CoroutineScope(Dispatchers.Default).launch {
             try {
                 val myTurn = sideWhite == playerWhite
@@ -204,7 +242,7 @@ object EngineCoordinator {
                 val fen = state.fen
                 var move = lastMove
 
-                if (fen != lastFen || move == null) {
+                if (fen != lastFen || move == null || arrowCleared) {
                     statusText = "Thinking... | $base"
                     val computed = EloManager.pickMove(
                         engine,
@@ -222,7 +260,6 @@ object EngineCoordinator {
                     lastFen = fen
                     lastMove = computed
                     move = computed
-                    arrowCleared = true
                 }
 
                 val fromSq = move.substring(0, 2)
@@ -245,13 +282,25 @@ object EngineCoordinator {
                 )
                 val sqSize = fromRect.width().toFloat()
 
-                ArrowOverlayRenderer.setArrow(appContext, fromPt, toPt, sqSize)
+                ArrowOverlayRenderer.setArrow(app, fromPt, toPt, sqSize)
                 arrowCleared = false
                 statusText = "Play $fromSq → $toSq | $base"
             } catch (t: Throwable) {
                 statusText = "Err: ${t.message}"
             } finally {
-                busy.set(false)
+                var q: BoardState? = null
+                var qc: Context? = null
+                synchronized(lock) {
+                    busy.set(false)
+                    q = queuedState
+                    qc = queuedContext
+                    queuedState = null
+                    queuedContext = null
+                }
+                val qs = q
+                if (qs != null && qs.signature != lastProcessedSignature) {
+                    onBoardState(qs, qc ?: app, force = true)
+                }
             }
         }
     }
@@ -270,7 +319,7 @@ object EngineCoordinator {
         }
     }
 
-    private fun inferSideToMove(state: BoardState): Boolean {
+    private fun inferTurn(state: BoardState): TurnInfer {
         val prev = lastPlacement
         val prevSide = lastSideToMove
         lastPlacement = state.placement
@@ -278,7 +327,7 @@ object EngineCoordinator {
         if (prev == null || prev == state.placement) {
             val s = prevSide ?: state.sideToMove
             lastSideToMove = s
-            return s
+            return TurnInfer(s, false, false)
         }
 
         var movedWhite = false
@@ -293,14 +342,14 @@ object EngineCoordinator {
             }
         }
 
+        val confident = movedWhite != movedBlack
         val side = when {
             movedWhite && !movedBlack -> false
             movedBlack && !movedWhite -> true
-            else -> state.sideToMove
+            else -> if (state.turnKnown) state.sideToMove else (prevSide ?: state.sideToMove)
         }
-
         lastSideToMove = side
-        return side
+        return TurnInfer(side, true, confident)
     }
 
     fun onFrame(context: Context, screen: android.graphics.Bitmap) {}
