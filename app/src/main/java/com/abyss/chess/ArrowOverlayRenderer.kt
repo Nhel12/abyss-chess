@@ -18,6 +18,9 @@ import kotlin.math.sin
 
 object ArrowOverlayRenderer {
     private val main = Handler(Looper.getMainLooper())
+    private val genLock = Any()
+    private var generation = 0L
+
     private var wm: WindowManager? = null
     private var view: ArrowView? = null
     private var added = false
@@ -64,8 +67,10 @@ object ArrowOverlayRenderer {
         lastFrom = f; lastTo = t; lastSq = sqSize
         if (!changed && !cleared && isReady()) return
 
+        val g = synchronized(genLock) { generation }
         val app = context.applicationContext
         main.post {
+            if (synchronized(genLock) { generation } != g) return@post
             if (!enabled) { clearInternal(); return@post }
             ensureOnMain(app)
             val v = view ?: return@post
@@ -83,12 +88,15 @@ object ArrowOverlayRenderer {
         }
     }
 
-    fun clear() { main.post { clearInternal() } }
+    fun clear() {
+        val g = synchronized(genLock) { ++generation }
+        main.post { clearInternal() }
+    }
 
     private fun clearInternal() {
-        if (cleared) return
         cleared = true
         drawnFrom = null; drawnTo = null; drawnSq = -1f
+        lastFrom = null; lastTo = null; lastSq = 100f
         view?.clear(); view?.invalidate()
     }
 
