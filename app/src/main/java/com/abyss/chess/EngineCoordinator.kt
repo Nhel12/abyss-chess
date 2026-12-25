@@ -32,6 +32,20 @@ object EngineCoordinator {
     private var lastSideToMove: Boolean? = null
     @Volatile private var pendingState: BoardState? = null
     @Volatile private var arrowCleared = true
+    @Volatile var boardLastSeenMs: Long = 0L
+        private set
+
+    fun noteBoardSeen() {
+        boardLastSeenMs = System.currentTimeMillis()
+    }
+
+    fun onBoardStale() {
+        if (arrowCleared) return
+        ArrowOverlayRenderer.clear()
+        arrowCleared = true
+        lastMove = null
+        statusText = "No board"
+    }
 
     fun ensureStarted(context: Context): Boolean {
         val app = context.applicationContext
@@ -94,6 +108,7 @@ object EngineCoordinator {
         pendingState = null
         ArrowOverlayRenderer.clear()
         arrowCleared = true
+        boardLastSeenMs = 0L
         statusText = "Stopped"
     }
 
@@ -141,6 +156,7 @@ object EngineCoordinator {
 
     fun onBoardState(state: BoardState, context: Context, force: Boolean = false) {
         if (state.signature.startsWith("diag|")) return
+        noteBoardSeen()
 
         if (!engineReady.get()) {
             pendingState = state
@@ -151,7 +167,10 @@ object EngineCoordinator {
         val playerWhite = state.playerIsWhite
         userIsWhite = playerWhite
         autoColor = true
-        val sideWhite = inferSideToMove(state)
+
+        val inferred = inferSideToMove(state)
+        val sideWhite = if (state.turnKnown) state.sideToMove else inferred
+        lastSideToMove = sideWhite
 
         if (busy.get()) return
         busy.set(true)
@@ -179,7 +198,7 @@ object EngineCoordinator {
                 val fen = state.fen
                 var move = lastMove
 
-                if (fen != lastFen || move == null || arrowCleared) {
+                if (fen != lastFen || move == null) {
                     statusText = "Thinking... | $base"
                     val computed = EloManager.pickMove(
                         engine,
@@ -197,6 +216,7 @@ object EngineCoordinator {
                     lastFen = fen
                     lastMove = computed
                     move = computed
+                    arrowCleared = true
                 }
 
                 val fromSq = move.substring(0, 2)
