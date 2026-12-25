@@ -45,12 +45,12 @@ object EloManager {
         certain: Boolean
     ): String {
         if (certain) {
-            val effDepth = maxOf(depth, 16)
-            val effThink = maxOf(thinkMs, 600)
+            val effDepth = maxOf(depth, 18)
+            val effThink = maxOf(thinkMs, 800)
             val skill = skillFromElo(elo).coerceAtLeast(15)
-            engine.configureStrength(elo, skill, 1)
+            engine.configureStrength(elo, skill, 4)
             val cands = try {
-                engine.getCandidates(fen, effDepth, effThink, 1)
+                engine.getCandidates(fen, effDepth, effThink, 4)
             } catch (_: Throwable) {
                 emptyList()
             }
