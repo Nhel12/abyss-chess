@@ -413,7 +413,16 @@ object EngineCoordinator {
 
                 if (gen != analysisGeneration) return@launch
                 val seen = latestSeenSignature
-                if (seen != null && seen != state.signature) return@launch
+                if (seen != null && seen != state.signature) {
+                    // A newer signature appeared while thinking (animation flicker).
+                    // Mark invalid so this position restores or re-analyzes when it returns.
+                    ArrowOverlayRenderer.clear()
+                    arrowCleared = true
+                    arrowInvalidated = true
+                    arrowSignature = null
+                    statusText = "Sync..."
+                    return@launch
+                }
 
                 val fromPt = PointF(fromRect.exactCenterX(), fromRect.exactCenterY())
                 val toPt = PointF(toRect.exactCenterX(), toRect.exactCenterY())
