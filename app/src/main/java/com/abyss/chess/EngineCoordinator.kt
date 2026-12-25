@@ -67,7 +67,13 @@ object EngineCoordinator {
     private fun isStartPosition(p: Map<String, Char>): Boolean =
         p.size == 32 && p == START_PLACEMENT
 
-    private data class TurnInfer(val sideWhite: Boolean, val changed: Boolean, val confident: Boolean)
+    private data class TurnInfer(
+        val sideWhite: Boolean,
+        val changed: Boolean,
+        val confident: Boolean,
+        val samePlacement: Boolean
+    )
+
     private data class TurnRes(val sideWhite: Boolean, val reliable: Boolean, val accepted: Boolean)
 
     fun noteChessEvent() {
@@ -454,7 +460,7 @@ object EngineCoordinator {
         if (prev == null || prev == state.placement) {
             val s = if (state.turnKnown) state.sideToMove
             else (prevSide ?: state.sideToMove)
-            return TurnInfer(s, false, false)
+            return TurnInfer(s, false, false, true)
         }
 
         var movedWhite = false
@@ -475,7 +481,7 @@ object EngineCoordinator {
             movedBlack && !movedWhite -> true
             else -> if (state.turnKnown) state.sideToMove else (prevSide ?: state.sideToMove)
         }
-        return TurnInfer(side, true, confident)
+        return TurnInfer(side, true, confident, false)
     }
 
     fun onFrame(context: Context, screen: android.graphics.Bitmap) {}
