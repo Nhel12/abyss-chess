@@ -53,14 +53,17 @@ class ChessEngine {
     @Synchronized
     fun configureStrength(elo: Int, skill: Int, multiPv: Int) {
         setOption("MultiPV", multiPv.coerceIn(1, 8).toString())
+
         if (elo >= 1320) {
+            // Important: do NOT send Skill Level here — Stockfish cancels UCI_LimitStrength when Skill is set.
+            setOption("Skill Level", "20")
             setOption("UCI_LimitStrength", "true")
             setOption("UCI_Elo", elo.coerceIn(1320, 3190).toString())
-            setOption("Skill Level", "20")
         } else {
             setOption("UCI_LimitStrength", "false")
             setOption("Skill Level", skill.coerceIn(0, 20).toString())
         }
+
         send("isready")
         waitFor("readyok", 1500)
     }
