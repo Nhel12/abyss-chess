@@ -30,8 +30,11 @@ object EngineCoordinator {
     @Volatile private var colorLocked: Boolean = false
     @Volatile private var lastFen: String? = null
     @Volatile private var lastMove: String? = null
-    @Volatile private var lastPlacement: Map<String, Char>? = null
-    @Volatile private var lastSideToMove: Boolean? = null
+
+    // Accepted baseline — only advanced when the turn gate accepts a state.
+    @Volatile private var acceptedPlacement: Map<String, Char>? = null
+    @Volatile private var acceptedSideToMove: Boolean? = null
+
     @Volatile private var lastProcessedSignature: String? = null
     @Volatile private var pendingState: BoardState? = null
     @Volatile private var queuedState: BoardState? = null
@@ -65,7 +68,7 @@ object EngineCoordinator {
         p.size == 32 && p == START_PLACEMENT
 
     private data class TurnInfer(val sideWhite: Boolean, val changed: Boolean, val confident: Boolean)
-    private data class TurnRes(val sideWhite: Boolean, val reliable: Boolean, val start: Boolean)
+    private data class TurnRes(val sideWhite: Boolean, val reliable: Boolean, val accepted: Boolean)
 
     fun noteChessEvent() {
         boardLastSeenMs = System.currentTimeMillis()
@@ -143,8 +146,8 @@ object EngineCoordinator {
         captureActive = false
         lastFen = null
         lastMove = null
-        lastPlacement = null
-        lastSideToMove = null
+        acceptedPlacement = null
+        acceptedSideToMove = null
         lastProcessedSignature = null
         pendingState = null
         queuedState = null
@@ -163,8 +166,8 @@ object EngineCoordinator {
     fun resetLearning() {
         lastFen = null
         lastMove = null
-        lastPlacement = null
-        lastSideToMove = null
+        acceptedPlacement = null
+        acceptedSideToMove = null
         lastProcessedSignature = null
         queuedState = null
         queuedContext = null
@@ -296,7 +299,10 @@ object EngineCoordinator {
         val ti = inferTurn(state)
         val tr = resolveTurn(state, ti)
         val sideWhite = tr.sideWhite
-        lastSideToMove = sideWhite
+        if (tr.accepted) {
+            acceptedPlacement = state.placement
+            acceptedSideToMove = sideWhite
+        }
 
         CoroutineScope(Dispatchers.Default).launch {
             try {
@@ -404,10 +410,27 @@ object EngineCoordinator {
 
     private fun resolveTurn(state: BoardState, ti: TurnInfer): TurnRes {
         val start = isStartPosition(state.placement)
-        if (state.turnKnown) return TurnRes(state.sideToMove, true, start)
-        if (start) return TurnRes(true, true, start)
-        if (ti.changed && ti.confident) return TurnRes(ti.sideWhite, true, start)
-        return TurnRes(ti.sideWhite, false, start)
+
+        if (state.turnKnown) {
+            return TurnRes(state.sideToMove, true, true)
+        }
+
+        if (start) {
+            return TurnRes(true, true, true)
+        }
+
+        if (ti.changed && ti.confident) {
+            return TurnRes(ti.sideWhite, true, true)
+        }
+
+        // Label missing and placement unchanged since the last accepted state:
+        // reuse the last reliable side instead of stalling on "Sync turn...".
+        val accSide = acceptedSideToMove
+        if (ti.samePlacement && accSide != null) {
+            return TurnRes(accSide, true, false)
+        }
+
+        return TurnRes(ti.sideWhite, false, false)
     }
 
     private fun isLegalUci(fen: String, uci: String): Boolean {
@@ -425,13 +448,12 @@ object EngineCoordinator {
     }
 
     private fun inferTurn(state: BoardState): TurnInfer {
-        val prev = lastPlacement
-        val prevSide = lastSideToMove
-        lastPlacement = state.placement
+        val prev = acceptedPlacement
+        val prevSide = acceptedSideToMove
 
         if (prev == null || prev == state.placement) {
-            val s = prevSide ?: state.sideToMove
-            lastSideToMove = s
+            val s = if (state.turnKnown) state.sideToMove
+            else (prevSide ?: state.sideToMove)
             return TurnInfer(s, false, false)
         }
 
@@ -453,7 +475,6 @@ object EngineCoordinator {
             movedBlack && !movedWhite -> true
             else -> if (state.turnKnown) state.sideToMove else (prevSide ?: state.sideToMove)
         }
-        lastSideToMove = side
         return TurnInfer(side, true, confident)
     }
 
