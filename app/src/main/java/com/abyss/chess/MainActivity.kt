@@ -26,6 +26,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var depthLabel: TextView
     private lateinit var timeLabel: TextView
     private lateinit var statusLabel: TextView
+    private lateinit var instructionsLabel: TextView
     private lateinit var autoAnalysis: Switch
     private lateinit var autoColor: Switch
 
@@ -60,8 +61,11 @@ class MainActivity : AppCompatActivity() {
         depthLabel = findViewById(R.id.depthLabel)
         timeLabel = findViewById(R.id.timeLabel)
         statusLabel = findViewById(R.id.statusLabel)
+        instructionsLabel = findViewById(R.id.instructionsLabel)
         autoAnalysis = findViewById(R.id.autoAnalysisSwitch)
         autoColor = findViewById(R.id.autoColorSwitch)
+
+        instructionsLabel.text = AppInfo.instructionsText
 
         val btnStartEngine: Button = findViewById(R.id.btnStartEngine)
         val btnStartCapture: Button = findViewById(R.id.btnStartCapture)
