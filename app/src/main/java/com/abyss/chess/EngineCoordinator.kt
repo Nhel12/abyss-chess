@@ -48,6 +48,7 @@ object EngineCoordinator {
     @Volatile private var arrowSignature: String? = null
     @Volatile private var latestSeenSignature: String? = null
     @Volatile private var analysisGeneration: Long = 0L
+    @Volatile private var failedSignature: String? = null
 
     @Volatile var boardLastSeenMs: Long = 0L
         private set
@@ -96,6 +97,7 @@ object EngineCoordinator {
         latestSeenSignature = null
         lastMove = null
         lastFen = null
+        failedSignature = null
         statusText = "No board"
     }
 
@@ -178,6 +180,7 @@ object EngineCoordinator {
         queuedState = null
         queuedContext = null
         lastState = null
+        failedSignature = null
         ArrowOverlayRenderer.clear()
         arrowCleared = true
         arrowInvalidated = false
@@ -197,6 +200,7 @@ object EngineCoordinator {
         lastProcessedSignature = null
         queuedState = null
         queuedContext = null
+        failedSignature = null
         ArrowOverlayRenderer.clear()
         arrowCleared = true
         arrowInvalidated = false
@@ -208,6 +212,7 @@ object EngineCoordinator {
     }
 
     fun onSettingsChanged() {
+        failedSignature = null
     }
 
     fun toggleColor() {
@@ -305,6 +310,14 @@ object EngineCoordinator {
         }
 
         val sig = state.signature
+
+        if (sig == failedSignature) {
+            val myTurnLbl = if (userIsWhite == state.sideToMove) "YOU" else "OPP"
+            statusText = "Engine timeout | color=${if (userIsWhite) "W" else "B"} | turn=$myTurnLbl | pieces=${state.placement.size}"
+            return
+        }
+        if (failedSignature != null) failedSignature = null
+
         var doForce = force
 
         if (sig == lastProcessedSignature) {
@@ -398,7 +411,8 @@ object EngineCoordinator {
 
                     if (gen != analysisGeneration) return@launch
                     if (!isLegalUci(fen, computed)) {
-                        statusText = "No legal move | $base2"
+                        failedSignature = sig
+                        statusText = "Engine timeout | $base2"
                         ArrowOverlayRenderer.clear()
                         arrowCleared = true
                         arrowInvalidated = true
@@ -445,6 +459,7 @@ object EngineCoordinator {
                 arrowSignature = state.signature
                 statusText = "Play $fromSq → $toSq | $base2"
             } catch (t: Throwable) {
+                failedSignature = sig
                 statusText = "Err: ${t.message}"
                 arrowInvalidated = true
                 lastMove = null
