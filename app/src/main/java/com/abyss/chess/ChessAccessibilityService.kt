@@ -25,7 +25,7 @@ class ChessAccessibilityService : AccessibilityService() {
         override fun run() {
             if (!active) return
             pollActiveWindow()
-            mainHandler.postDelayed(this, 800L)
+            mainHandler.postDelayed(this, 300L)
         }
     }
 
@@ -75,7 +75,7 @@ class ChessAccessibilityService : AccessibilityService() {
 
     private fun requestParse() {
         val now = System.currentTimeMillis()
-        if (now - lastParseMs < 300L) return
+        if (now - lastParseMs < 180L) return
         if (!parsing.compareAndSet(false, true)) return
         lastParseMs = now
 
@@ -91,24 +91,33 @@ class ChessAccessibilityService : AccessibilityService() {
                     scheduleRetry()
                     return@execute
                 }
-
-                val sig = state.signature
-                val now2 = System.currentTimeMillis()
-                if (sig != pendingSignature) {
-                    pendingSignature = sig
-                    pendingSince = now2
-                    return@execute
-                }
-                if (now2 - pendingSince < 350L) return@execute
-                if (sig == lastSignature) return@execute
-
-                lastSignature = sig
-                EngineCoordinator.onBoardState(state, this, force = false)
+                dispatch(state)
             } catch (_: Throwable) {
             } finally {
                 parsing.set(false)
             }
         }
+    }
+
+    private fun dispatch(state: BoardState) {
+        val sig = state.signature
+        val now = System.currentTimeMillis()
+        if (sig != pendingSignature) {
+            pendingSignature = sig
+            pendingSince = now
+            // First sighting of a new position: the arrow on screen is already
+            // stale. Tell the coordinator now so it can clear immediately.
+            EngineCoordinator.onBoardSignatureSeen(sig)
+            return
+        }
+        if (now - pendingSince < 200L) return
+        if (sig == lastSignature) {
+            // The flicker came back to the position we already analyzed.
+            EngineCoordinator.restoreArrowIfUnchanged(sig)
+            return
+        }
+        lastSignature = sig
+        EngineCoordinator.onBoardState(state, this, force = false)
     }
 
     private fun scheduleRetry() {
@@ -122,17 +131,7 @@ class ChessAccessibilityService : AccessibilityService() {
                         val root = rootInActiveWindow ?: return@execute
                         val state = BoardState.fromAccessibility(root) ?: return@execute
                         if (state.signature.startsWith("diag|")) return@execute
-                        val sig = state.signature
-                        val now2 = System.currentTimeMillis()
-                        if (sig != pendingSignature) {
-                            pendingSignature = sig
-                            pendingSince = now2
-                            return@execute
-                        }
-                        if (now2 - pendingSince < 350L) return@execute
-                        if (sig == lastSignature) return@execute
-                        lastSignature = sig
-                        EngineCoordinator.onBoardState(state, this, force = false)
+                        dispatch(state)
                     } catch (_: Throwable) {
                     } finally {
                         parsing.set(false)
