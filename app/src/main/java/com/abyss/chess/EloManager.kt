@@ -34,8 +34,39 @@ object EloManager {
         elo: Int,
         depth: Int,
         thinkMs: Int
+    ): String = pickMove(engine, fen, elo, depth, thinkMs, false)
+
+    fun pickMove(
+        engine: ChessEngine,
+        fen: String,
+        elo: Int,
+        depth: Int,
+        thinkMs: Int,
+        certain: Boolean
     ): String {
-        // Seeded by position + elo: one position always resolves to one move.
+        if (certain) {
+            val effDepth = maxOf(depth, 16)
+            val effThink = maxOf(thinkMs, 600)
+            val skill = skillFromElo(elo).coerceAtLeast(15)
+            engine.configureStrength(elo, skill, 1)
+            val cands = try {
+                engine.getCandidates(fen, effDepth, effThink, 1)
+            } catch (_: Throwable) {
+                emptyList()
+            }
+            if (cands.isNotEmpty()) {
+                val mate = cands.firstOrNull { it.scoreCp >= 8000 }
+                if (mate != null) return mate.uci
+                val top = cands[0].uci
+                if (isLegal(fen, top)) return top
+            }
+            return try {
+                engine.getBestMove(fen, effDepth, effThink)
+            } catch (_: Throwable) {
+                ""
+            }
+        }
+
         val seed = fen.hashCode() * 31 + elo
         val rng = Random(seed)
 
