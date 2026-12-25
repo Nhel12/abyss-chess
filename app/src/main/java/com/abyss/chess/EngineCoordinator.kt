@@ -32,18 +32,24 @@ object EngineCoordinator {
     private var lastSideToMove: Boolean? = null
     @Volatile private var pendingState: BoardState? = null
     @Volatile private var arrowCleared = true
+
     @Volatile var boardLastSeenMs: Long = 0L
         private set
 
-    fun noteBoardSeen() {
+    fun noteChessEvent() {
         boardLastSeenMs = System.currentTimeMillis()
     }
 
+    fun noteBoardSeen() {
+        noteChessEvent()
+    }
+
     fun onBoardStale() {
-        if (arrowCleared) return
+        if (arrowCleared && lastMove == null) return
         ArrowOverlayRenderer.clear()
         arrowCleared = true
         lastMove = null
+        lastFen = null
         statusText = "No board"
     }
 
