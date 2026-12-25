@@ -14,9 +14,9 @@ data class BoardState(
     val signature: String
 ) {
     companion object {
-        private const val MAX_NODES = 900
-        private const val MAX_DEPTH = 24
-        private const val MAX_WALK_MS = 700L
+        private const val MAX_NODES = 600
+        private const val MAX_DEPTH = 20
+        private const val MAX_WALK_MS = 300L
         private const val MAX_LABEL = 120
 
         private val PIECE_RE = Regex(
@@ -25,6 +25,9 @@ data class BoardState(
         )
         private val EMPTY_RE = Regex("""^([a-h][1-8]),\s*empty$""", RegexOption.IGNORE_CASE)
         private val TO_MOVE_RE = Regex("""(White|Black)(?:'s)?\s+(?:to move|turn)""", RegexOption.IGNORE_CASE)
+
+        fun fenFor(placement: Map<String, Char>, whiteToMove: Boolean): String =
+            buildFen(placement, whiteToMove)
 
         fun fromAccessibility(root: AccessibilityNodeInfo?): BoardState? {
             if (root == null) return null
@@ -123,11 +126,11 @@ data class BoardState(
                 }
             }
 
-            // Preferred signal: a1/a8 screen orientation — a1 at bottom means White at bottom.
             val a1 = rects["a1"]
             val a8 = rects["a8"]
             val orientationKnown = a1 != null && a8 != null
-            val orientationWhiteBottom: Boolean? = if (orientationKnown) a1!!.centerY() > a8!!.centerY() else null
+            val orientationWhiteBottom: Boolean? =
+                if (orientationKnown) a1!!.centerY() > a8!!.centerY() else null
 
             val playerIsWhite: Boolean = orientationWhiteBottom ?: if (whiteCnt >= 4 && blackCnt >= 4) {
                 (whiteYSum / whiteCnt) > (blackYSum / blackCnt)
@@ -138,7 +141,9 @@ data class BoardState(
             val turnKnown = sideToMove != null
             val stm = sideToMove ?: playerIsWhite
             val fen = buildFen(pieces, stm)
-            val sig = (if (stm) "w" else "b") + "|" + pieces.entries.sortedBy { it.key }.joinToString(",") { "${it.key}${it.value}" }
+            val stmTag = if (turnKnown) (if (stm) "w" else "b") else "?"
+            val sig = stmTag + "|" +
+                pieces.entries.sortedBy { it.key }.joinToString(",") { "${it.key}${it.value}" }
             return BoardState(pieces, stm, turnKnown, playerIsWhite, orientationKnown, rects, fen, sig)
         }
 
