@@ -1,7 +1,7 @@
 package com.abyss.chess
 
 object AppInfo {
-    const val VERSION_NAME: String = "V202"
+    const val VERSION_NAME: String = "V204"
 
     val instructionsText: String = """
 ABYSS CHESS — SETUP
@@ -16,6 +16,7 @@ ABYSS CHESS — SETUP
 """.trimIndent()
 
     val whatsNew: List<String> = listOf(
+        "Build fix — restored include(\":app\") so assembleDebug resolves the app module",
         "Build fix — removed rate-limited plugin portal, Google Maven mirror first, Gradle retries enabled",
         "Sync freeze fixed — arrow restores or re-analyzes when ghost/animation frames end",
         "Home screen: instructions pinned at bottom; options section no longer scrollable",
