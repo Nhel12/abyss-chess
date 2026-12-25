@@ -105,6 +105,19 @@ data class BoardState(
                 val diag = "pieces=0 rects=0 nodes=$visited sample=${diagLabels.take(5).joinToString(" | ")}"
                 return BoardState(emptyMap(), true, false, true, false, emptyMap(), "", "diag|$diag")
             }
+
+            val whiteKing = pieces.values.count { it == 'K' }
+            val blackKing = pieces.values.count { it == 'k' }
+            val whitePawns = pieces.values.count { it == 'P' }
+            val blackPawns = pieces.values.count { it == 'p' }
+            if (pieces.size > 32 || whiteKing != 1 || blackKing != 1 ||
+                whitePawns > 8 || blackPawns > 8
+            ) {
+                val diag = "illegal pieces=${pieces.size} wk=$whiteKing bk=$blackKing " +
+                        "wp=$whitePawns bp=$blackPawns nodes=$visited"
+                return BoardState(pieces, true, false, true, false, rects, "", "diag|$diag")
+            }
+
             if (rects.size < 16) {
                 val diag = "pieces=${pieces.size} rects=${rects.size} nodes=$visited sample=${diagLabels.take(5).joinToString(" | ")}"
                 return BoardState(pieces, true, false, true, false, rects, "", "diag|$diag")
