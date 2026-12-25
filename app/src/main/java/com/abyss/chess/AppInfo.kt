@@ -1,7 +1,7 @@
 package com.abyss.chess
 
 object AppInfo {
-    const val VERSION_NAME: String = "V196"
+    const val VERSION_NAME: String = "V200"
 
     val instructionsText: String = """
 ABYSS CHESS — SETUP
@@ -16,7 +16,7 @@ ABYSS CHESS — SETUP
 """.trimIndent()
 
     val whatsNew: List<String> = listOf(
-        "Build fix — Google Maven mirror added ahead of Maven Central to stop CI 429 rate limits",
+        "Build fix — removed rate-limited plugin portal, Google Maven mirror first, Gradle retries enabled",
         "Sync freeze fixed — arrow restores or re-analyzes when ghost/animation frames end",
         "Home screen: instructions pinned at bottom; options section no longer scrollable",
         "Arrow clears immediately on invalid/animation board states — no duplicate arrows",
