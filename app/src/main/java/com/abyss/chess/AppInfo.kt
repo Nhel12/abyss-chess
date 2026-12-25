@@ -1,7 +1,7 @@
 package com.abyss.chess
 
 object AppInfo {
-    const val VERSION_NAME: String = "V222"
+    const val VERSION_NAME: String = "V227"
 
     val instructionsText: String = """
 ABYSS CHESS — SETUP
@@ -16,8 +16,11 @@ ABYSS CHESS — SETUP
 """.trimIndent()
 
     val whatsNew: List<String> = listOf(
+        "Manual Elo focus fixed — overlay releases focus after Set/Done, Chess.com stays active window",
+        "Duplicate arrow fixed — overlay renderer now drops stale setArrow posts with a generation token",
+        "Timeout loop fixed — failed position shows Engine timeout instead of retrying Thinking forever",
+        "High-depth search deadline extended; bestmove fallback added to candidate parsing",
         "First-move cold-start fix — pending board no longer dispatches before engine boot completes",
-        "Timeout no longer freezes on 'Thinking...' — drops to Sync and forces re-analysis",
         "Diagnostic engine log added — writes UCI traffic to engine.log for hang tracing",
         "Engine hang fixed — UCI reader is non-blocking with real timeouts and auto-restart",
         "Overlay readiness fix — arrow overlay is added proactively, arr=yes instead of arr=no",
@@ -29,7 +32,6 @@ ABYSS CHESS — SETUP
         "Sync freeze fixed — arrow restores or re-analyzes when ghost/animation frames end",
         "Arrow clears immediately on invalid/animation board states — no duplicate arrows",
         "Engine evaluates multiple plans (MultiPV 4) at deeper search for a decisive best move",
-        "Manual Elo entry added — type the exact rating instead of slider overshoot",
         "Status line shows real board source (Src:AX) instead of hardcoded Cap:OFF",
         "Turn gate can no longer freeze — every position resolves to a side",
         "Certain mode — same position always gives the same arrow; no wavering"
