@@ -25,7 +25,7 @@ class ChessAccessibilityService : AccessibilityService() {
         override fun run() {
             if (!active) return
             pollActiveWindow()
-            mainHandler.postDelayed(this, 300L)
+            mainHandler.postDelayed(this, 180L)
         }
     }
 
@@ -75,7 +75,7 @@ class ChessAccessibilityService : AccessibilityService() {
 
     private fun requestParse() {
         val now = System.currentTimeMillis()
-        if (now - lastParseMs < 180L) return
+        if (now - lastParseMs < 110L) return
         if (!parsing.compareAndSet(false, true)) return
         lastParseMs = now
 
@@ -105,14 +105,11 @@ class ChessAccessibilityService : AccessibilityService() {
         if (sig != pendingSignature) {
             pendingSignature = sig
             pendingSince = now
-            // First sighting of a new position: the arrow on screen is already
-            // stale. Tell the coordinator now so it can clear immediately.
             EngineCoordinator.onBoardSignatureSeen(sig)
             return
         }
-        if (now - pendingSince < 200L) return
+        if (now - pendingSince < 120L) return
         if (sig == lastSignature) {
-            // The flicker came back to the position we already analyzed.
             EngineCoordinator.restoreArrowIfUnchanged(sig)
             return
         }
@@ -138,7 +135,7 @@ class ChessAccessibilityService : AccessibilityService() {
                     }
                 }
             }
-        }, 250)
+        }, 150)
     }
 
     override fun onInterrupt() {}
