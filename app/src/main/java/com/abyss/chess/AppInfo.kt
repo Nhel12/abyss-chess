@@ -1,7 +1,7 @@
 package com.abyss.chess
 
 object AppInfo {
-    const val VERSION_NAME: String = "V167"
+    const val VERSION_NAME: String = "V170"
 
     val whatsNew: List<String> = listOf(
         "Turn gate — no arrow on opponent's turn; no ghost arrow when playing Black",
