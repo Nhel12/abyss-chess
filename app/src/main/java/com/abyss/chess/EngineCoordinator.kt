@@ -31,7 +31,6 @@ object EngineCoordinator {
     @Volatile private var lastFen: String? = null
     @Volatile private var lastMove: String? = null
 
-    // Accepted baseline — only advanced when the turn gate accepts a state.
     @Volatile private var acceptedPlacement: Map<String, Char>? = null
     @Volatile private var acceptedSideToMove: Boolean? = null
 
@@ -431,14 +430,10 @@ object EngineCoordinator {
 
         val accSide = acceptedSideToMove
 
-        // Label missing and placement unchanged since the last accepted state:
-        // reuse the last reliable side instead of stalling on "Sync turn...".
         if (ti.samePlacement && accSide != null) {
             return TurnRes(accSide, true, false)
         }
 
-        // Bootstrap: no accepted baseline yet. Accept once so the baseline
-        // exists; otherwise every frame compares against null and stalls forever.
         if (acceptedPlacement == null) {
             return TurnRes(state.sideToMove, true, true)
         }
