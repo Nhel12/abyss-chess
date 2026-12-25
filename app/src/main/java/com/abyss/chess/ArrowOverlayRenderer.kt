@@ -35,9 +35,15 @@ object ArrowOverlayRenderer {
 
     fun isReady(): Boolean = added && view != null
 
+    fun ensureReady(context: Context) {
+        val app = context.applicationContext
+        main.post { ensureOnMain(app) }
+    }
+
     fun setEnabled(context: Context, on: Boolean) {
         enabled = on
         if (!on) clear() else {
+            ensureReady(context)
             val f = lastFrom; val t = lastTo
             if (f != null && t != null) {
                 drawnFrom = null; drawnTo = null; drawnSq = -1f
@@ -89,7 +95,7 @@ object ArrowOverlayRenderer {
     private fun ensureOnMain(app: Context) {
         if (added && view != null) return
         val now = System.currentTimeMillis()
-        if (now - lastAddAttemptMs < 1500L) return
+        if (now - lastAddAttemptMs < 300L) return
         lastAddAttemptMs = now
         try {
             val w = app.getSystemService(Context.WINDOW_SERVICE) as WindowManager
