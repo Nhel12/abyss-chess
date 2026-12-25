@@ -1,7 +1,7 @@
 package com.abyss.chess
 
 object AppInfo {
-    const val VERSION_NAME: String = "V220"
+    const val VERSION_NAME: String = "V222"
 
     val instructionsText: String = """
 ABYSS CHESS — SETUP
@@ -16,15 +16,16 @@ ABYSS CHESS — SETUP
 """.trimIndent()
 
     val whatsNew: List<String> = listOf(
+        "First-move cold-start fix — pending board no longer dispatches before engine boot completes",
+        "Timeout no longer freezes on 'Thinking...' — drops to Sync and forces re-analysis",
+        "Diagnostic engine log added — writes UCI traffic to engine.log for hang tracing",
         "Engine hang fixed — UCI reader is non-blocking with real timeouts and auto-restart",
-        "Stuck 'Thinking...' fixed — animation flicker no longer orphans the finished analysis",
         "Overlay readiness fix — arrow overlay is added proactively, arr=yes instead of arr=no",
         "Home screen fonts enlarged for readability",
         "Build fix — raised Gradle heap to 4g to stop APK packager OOM on native libs",
         "Build fix — added JitPack repository for chesslib dependency",
         "Build fix — added android.useAndroidX=true to gradle.properties",
         "Build fix — restored include(\":app\") so assembleDebug resolves the app module",
-        "Build fix — removed rate-limited plugin portal, Google Maven mirror first, Gradle retries enabled",
         "Sync freeze fixed — arrow restores or re-analyzes when ghost/animation frames end",
         "Arrow clears immediately on invalid/animation board states — no duplicate arrows",
         "Engine evaluates multiple plans (MultiPV 4) at deeper search for a decisive best move",
