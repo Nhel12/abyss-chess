@@ -10,12 +10,15 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.text.InputType
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.view.inputmethod.EditorInfo
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.SeekBar
@@ -29,6 +32,8 @@ class ControlOverlayService : Service() {
     private var collapsedView: TextView? = null
     private var params: WindowManager.LayoutParams? = null
     private var eloLabel: TextView? = null
+    private var eloSlider: SeekBar? = null
+    private var eloInput: EditText? = null
     private var depthLabel: TextView? = null
     private var thinkLabel: TextView? = null
     private var statusText: TextView? = null
@@ -39,6 +44,7 @@ class ControlOverlayService : Service() {
     private var humBtn: Button? = null
 
     private var autoCollapsedOnce = false
+    private var isEditingElo = false
 
     private val handler = Handler(Looper.getMainLooper())
     private val statusUpdater = object : Runnable {
@@ -59,7 +65,7 @@ class ControlOverlayService : Service() {
             abBtn?.text = "AB:${if (EloManager.antiBlunder) "ON" else "OFF"}"
             amBtn?.text = "AM:${if (EloManager.antiMiss) "ON" else "OFF"}"
             humBtn?.text = "HUM:${if (EloManager.humanizer) "ON" else "OFF"}"
-            if (EngineCoordinator.isStarted() && !autoCollapsedOnce) {
+            if (EngineCoordinator.isStarted() && !autoCollapsedOnce && !isEditingElo) {
                 autoCollapsedOnce = true
                 minimize()
             }
@@ -196,7 +202,30 @@ class ControlOverlayService : Service() {
             layoutParams = LinearLayout.LayoutParams(dp(64), LinearLayout.LayoutParams.WRAP_CONTENT)
         }
 
-        val eloSlider = SeekBar(this).apply {
+        eloInput = EditText(this).apply {
+            hint = "Elo"
+            textSize = 10f
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.parseColor("#666666"))
+            inputType = InputType.TYPE_CLASS_NUMBER
+            imeOptions = EditorInfo.IME_ACTION_DONE
+            layoutParams = LinearLayout.LayoutParams(dp(56), LinearLayout.LayoutParams.WRAP_CONTENT)
+            setPadding(dp(4), dp(2), dp(4), dp(2))
+            setText(EngineCoordinator.targetElo.toString())
+            setOnFocusChangeListener { _, hasFocus ->
+                isEditingElo = hasFocus
+                setPanelFocusable(hasFocus)
+            }
+            setOnEditorActionListener { _, actionId, _ ->
+                if (actionId == EditorInfo.IME_ACTION_DONE) {
+                    applyEloInput()
+                    clearFocus()
+                    true
+                } else false
+            }
+        }
+
+        eloSlider = SeekBar(this).apply {
             max = 3100
             progress = (EngineCoordinator.targetElo - 100).coerceIn(0, 3100)
             layoutParams = LinearLayout.LayoutParams(0, dp(26), 1f)
@@ -205,6 +234,9 @@ class ControlOverlayService : Service() {
                     val elo = p + 100
                     EngineCoordinator.targetElo = elo
                     eloLabel?.text = "Elo $elo"
+                    if (fromUser && eloInput != null && !eloInput!!.hasFocus) {
+                        eloInput?.setText(elo.toString())
+                    }
                 }
                 override fun onStartTrackingTouch(sb: SeekBar?) {}
                 override fun onStopTrackingTouch(sb: SeekBar?) {
@@ -212,6 +244,18 @@ class ControlOverlayService : Service() {
                 }
             })
         }
+
+        val eloSetBtn = compactBtn("Set").apply {
+            setOnClickListener {
+                applyEloInput()
+                eloInput?.clearFocus()
+            }
+        }
+
+        sliderRow1.addView(eloLabel)
+        sliderRow1.addView(eloInput)
+        sliderRow1.addView(eloSetBtn)
+        sliderRow1.addView(eloSlider)
 
         depthLabel = TextView(this).apply {
             text = "D ${EngineCoordinator.depth}"
@@ -237,8 +281,6 @@ class ControlOverlayService : Service() {
             })
         }
 
-        sliderRow1.addView(eloLabel)
-        sliderRow1.addView(eloSlider)
         sliderRow1.addView(depthLabel)
         sliderRow1.addView(depthSlider)
 
@@ -331,6 +373,30 @@ class ControlOverlayService : Service() {
         scroll.addView(panel)
         outer.addView(scroll)
         return outer
+    }
+
+    private fun setPanelFocusable(focusable: Boolean) {
+        val p = params ?: return
+        val r = root ?: return
+        if (focusable) {
+            p.flags = p.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
+        } else {
+            p.flags = p.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        }
+        runCatching { wm.updateViewLayout(r, p) }
+        if (focusable) {
+            eloInput?.requestFocus()
+        }
+    }
+
+    private fun applyEloInput() {
+        val txt = eloInput?.text?.toString()?.trim() ?: return
+        val v = txt.toIntOrNull() ?: return
+        val clamped = v.coerceIn(100, 3200)
+        EngineCoordinator.targetElo = clamped
+        eloLabel?.text = "Elo $clamped"
+        eloSlider?.progress = (clamped - 100).coerceIn(0, 3100)
+        eloInput?.setText(clamped.toString())
     }
 
     private fun buildInfoSection(): LinearLayout {
@@ -430,6 +496,9 @@ class ControlOverlayService : Service() {
         expandedView?.visibility = View.GONE
         collapsedView?.visibility = View.VISIBLE
         EngineCoordinator.panelExpanded = false
+        if (eloInput?.hasFocus() == true) {
+            eloInput?.clearFocus()
+        }
     }
 
     private fun expand() {
