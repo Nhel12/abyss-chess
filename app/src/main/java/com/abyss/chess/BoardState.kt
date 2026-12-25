@@ -6,6 +6,7 @@ import android.view.accessibility.AccessibilityNodeInfo
 data class BoardState(
     val placement: Map<String, Char>,
     val sideToMove: Boolean,
+    val turnKnown: Boolean,
     val playerIsWhite: Boolean,
     val squareRects: Map<String, Rect>,
     val fen: String,
@@ -98,11 +99,11 @@ data class BoardState(
 
             if (pieces.isEmpty() && rects.isEmpty()) {
                 val diag = "pieces=0 rects=0 nodes=$visited sample=${diagLabels.take(5).joinToString(" | ")}"
-                return BoardState(emptyMap(), true, true, emptyMap(), "", "diag|$diag")
+                return BoardState(emptyMap(), true, false, true, emptyMap(), "", "diag|$diag")
             }
             if (rects.size < 16) {
                 val diag = "pieces=${pieces.size} rects=${rects.size} nodes=$visited sample=${diagLabels.take(5).joinToString(" | ")}"
-                return BoardState(pieces, true, true, rects, "", "diag|$diag")
+                return BoardState(pieces, true, false, true, rects, "", "diag|$diag")
             }
 
             var whiteYSum = 0f
@@ -128,10 +129,11 @@ data class BoardState(
                 if (a1 != null && a8 != null) a1.centerY() > a8.centerY() else true
             }
 
+            val turnKnown = sideToMove != null
             val stm = sideToMove ?: playerIsWhite
             val fen = buildFen(pieces, stm)
             val sig = (if (stm) "w" else "b") + "|" + pieces.entries.sortedBy { it.key }.joinToString(",") { "${it.key}${it.value}" }
-            return BoardState(pieces, stm, playerIsWhite, rects, fen, sig)
+            return BoardState(pieces, stm, turnKnown, playerIsWhite, rects, fen, sig)
         }
 
         private fun buildFen(pieces: Map<String, Char>, whiteToMove: Boolean): String {
