@@ -203,10 +203,11 @@ class ControlOverlayService : Service() {
                     val elo = p + 100
                     EngineCoordinator.targetElo = elo
                     eloLabel?.text = "Elo $elo"
-                    EngineCoordinator.resetLearning()
                 }
                 override fun onStartTrackingTouch(sb: SeekBar?) {}
-                override fun onStopTrackingTouch(sb: SeekBar?) {}
+                override fun onStopTrackingTouch(sb: SeekBar?) {
+                    EngineCoordinator.onSettingsChanged()
+                }
             })
         }
 
@@ -228,7 +229,9 @@ class ControlOverlayService : Service() {
                     depthLabel?.text = "D $d"
                 }
                 override fun onStartTrackingTouch(sb: SeekBar?) {}
-                override fun onStopTrackingTouch(sb: SeekBar?) {}
+                override fun onStopTrackingTouch(sb: SeekBar?) {
+                    EngineCoordinator.onSettingsChanged()
+                }
             })
         }
 
@@ -260,7 +263,9 @@ class ControlOverlayService : Service() {
                     thinkLabel?.text = "T ${t}ms"
                 }
                 override fun onStartTrackingTouch(sb: SeekBar?) {}
-                override fun onStopTrackingTouch(sb: SeekBar?) {}
+                override fun onStopTrackingTouch(sb: SeekBar?) {
+                    EngineCoordinator.onSettingsChanged()
+                }
             })
         }
 
