@@ -9,12 +9,10 @@ object EloManager {
     @Volatile var antiMiss: Boolean = true
     @Volatile var humanizer: Boolean = true
 
-    // Compatibility wrapper for older callers.
     fun configure(engine: ChessEngine, elo: Int) {
         engine.configureStrength(elo, skillFromElo(elo), 1)
     }
 
-    // Compatibility wrapper for old 4-argument calls.
     fun pickMove(engine: ChessEngine, fen: String, elo: Int, depth: Int): String {
         return pickMove(engine, fen, elo, depth, 500)
     }
@@ -37,15 +35,17 @@ object EloManager {
         depth: Int,
         thinkMs: Int
     ): String {
+        // Seeded by position + elo: one position always resolves to one move.
+        val seed = fen.hashCode() * 31 + elo
+        val rng = Random(seed)
+
         val n = if (humanizer || antiBlunder || antiMiss) 4 else 1
         engine.configureStrength(elo, skillFromElo(elo), n)
 
         val jitter = if (humanizer && thinkMs > 0) {
-            val factor = 0.65 + Random.nextDouble() * 0.70
-            (thinkMs * factor).toInt().coerceIn(50, 5000)
-        } else {
-            thinkMs
-        }
+            val factor = 0.75 + rng.nextDouble() * 0.50
+            (thinkMs * factor).toInt().coerceIn(80, 4000)
+        } else thinkMs
 
         val candidates = try {
             engine.getCandidates(fen, depth, jitter, n)
@@ -82,16 +82,16 @@ object EloManager {
         if (antiBlunder || winning) blunderChance = 0.0
 
         val pick = when {
-            blunderChance > 0 && Random.nextDouble() < blunderChance -> {
+            blunderChance > 0 && rng.nextDouble() < blunderChance -> {
                 if (candidates.size > 2) {
-                    candidates[1 + Random.nextInt(candidates.size - 1)].uci
+                    candidates[1 + rng.nextInt(candidates.size - 1)].uci
                 } else {
-                    randomLegal(fen) ?: top.uci
+                    randomLegal(fen, rng) ?: top.uci
                 }
             }
 
             humanizer && candidates.size >= 2 &&
-                    Random.nextDouble() < (0.06 + 0.18 * eloFactor) -> {
+                    rng.nextDouble() < (0.06 + 0.18 * eloFactor) -> {
                 candidates[1].uci
             }
 
@@ -101,7 +101,7 @@ object EloManager {
         return if (isLegal(fen, pick)) pick else top.uci
     }
 
-    private fun randomLegal(fen: String): String? {
+    private fun randomLegal(fen: String, rng: Random): String? {
         return try {
             val b = Board()
             b.loadFromFen(fen)
@@ -109,7 +109,7 @@ object EloManager {
             if (legal.isEmpty()) {
                 null
             } else {
-                val mv = legal[Random.nextInt(legal.size)]
+                val mv = legal[rng.nextInt(legal.size)]
                 mv.from.value().lowercase() + mv.to.value().lowercase()
             }
         } catch (_: Throwable) {
