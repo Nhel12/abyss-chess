@@ -324,10 +324,57 @@ class ControlOverlayService : Service() {
         panel.addView(sliderRow2)
         panel.addView(row1)
         panel.addView(row2)
+        panel.addView(buildInfoSection())
 
         scroll.addView(panel)
         outer.addView(scroll)
         return outer
+    }
+
+    private fun buildInfoSection(): LinearLayout {
+        val section = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(8), 0, dp(2))
+        }
+
+        val infoHeader = TextView(this).apply {
+            text = "Information"
+            setTextColor(Color.parseColor("#00FFAA"))
+            textSize = 12f
+            setTypeface(typeface, Typeface.BOLD)
+            setPadding(0, dp(4), 0, dp(2))
+        }
+
+        val versionLine = TextView(this).apply {
+            text = "Version: ${AppInfo.VERSION_NAME}"
+            setTextColor(Color.WHITE)
+            textSize = 11f
+            setPadding(0, 0, 0, dp(4))
+        }
+
+        val whatsNewHeader = TextView(this).apply {
+            text = "What's New and Fixes"
+            setTextColor(Color.parseColor("#AAAAAA"))
+            textSize = 10f
+            setTypeface(typeface, Typeface.BOLD)
+            setPadding(0, dp(2), 0, dp(2))
+        }
+
+        section.addView(infoHeader)
+        section.addView(versionLine)
+        section.addView(whatsNewHeader)
+
+        for (item in AppInfo.whatsNew) {
+            val tv = TextView(this).apply {
+                text = "• $item"
+                setTextColor(Color.parseColor("#CCCCCC"))
+                textSize = 9.5f
+                setPadding(dp(4), dp(1), 0, dp(1))
+            }
+            section.addView(tv)
+        }
+
+        return section
     }
 
     private fun buildCollapsed(): TextView {
