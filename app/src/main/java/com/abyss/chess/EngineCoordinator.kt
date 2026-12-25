@@ -41,6 +41,9 @@ object EngineCoordinator {
     @Volatile private var lastState: BoardState? = null
     @Volatile private var appCtx: Context? = null
     @Volatile private var arrowCleared = true
+    @Volatile private var arrowInvalidated = false
+    @Volatile private var latestSeenSignature: String? = null
+    @Volatile private var analysisGeneration: Long = 0L
 
     @Volatile var boardLastSeenMs: Long = 0L
         private set
@@ -77,6 +80,8 @@ object EngineCoordinator {
         if (arrowCleared && lastMove == null) return
         ArrowOverlayRenderer.clear()
         arrowCleared = true
+        arrowInvalidated = false
+        latestSeenSignature = null
         lastMove = null
         lastFen = null
         statusText = "No board"
@@ -148,6 +153,9 @@ object EngineCoordinator {
         lastState = null
         ArrowOverlayRenderer.clear()
         arrowCleared = true
+        arrowInvalidated = false
+        latestSeenSignature = null
+        analysisGeneration++
         boardLastSeenMs = 0L
         colorLocked = false
         statusText = "Stopped"
@@ -163,19 +171,16 @@ object EngineCoordinator {
         queuedContext = null
         ArrowOverlayRenderer.clear()
         arrowCleared = true
+        arrowInvalidated = false
+        latestSeenSignature = null
+        analysisGeneration++
         colorLocked = false
         statusText = "Reset"
     }
 
+    // Elo/depth/think are read at pickMove() time. Do NOT clear board or arrow
+    // state here — the panel and the current recommendation stay intact.
     fun onSettingsChanged() {
-        lastFen = null
-        lastMove = null
-        arrowCleared = true
-        val st = lastState
-        val ctx = appCtx
-        if (st != null && ctx != null && engineReady.get()) {
-            onBoardState(st, ctx, force = true)
-        }
     }
 
     fun toggleColor() {
@@ -211,6 +216,47 @@ object EngineCoordinator {
     fun isStarted(): Boolean = engineReady.get()
     fun isLearned(): Boolean = true
 
+    /**
+     * Called by the accessibility service the moment a board signature different
+     * from the last processed one is first seen. The on-screen arrow belongs to
+     * the old position and is immediately stale, so drop it now instead of
+     * waiting for the stability gate, the engine queue, and the next analysis.
+     */
+    fun onBoardSignatureSeen(signature: String) {
+        latestSeenSignature = signature
+        if (signature == lastProcessedSignature) return
+        if (arrowCleared) return
+        ArrowOverlayRenderer.clear()
+        arrowCleared = true
+        arrowInvalidated = true
+        statusText = "Sync..."
+    }
+
+    /**
+     * Undo an optimistic clear when the board flickered during an animation and
+     * came back to the position that was already analyzed.
+     */
+    fun restoreArrowIfUnchanged(signature: String) {
+        if (!arrowInvalidated) return
+        if (signature != lastProcessedSignature) return
+        arrowInvalidated = false
+        if (!arrowCleared) return
+        val st = lastState ?: return
+        if (st.signature != signature) return
+        val mv = lastMove ?: return
+        if (mv.length < 4) return
+        val ctx = appCtx ?: return
+        val fromSq = mv.substring(0, 2)
+        val toSq = mv.substring(2, 4)
+        val fromRect = st.squareRects[fromSq] ?: return
+        val toRect = st.squareRects[toSq] ?: return
+        val fromPt = PointF(fromRect.exactCenterX(), fromRect.exactCenterY())
+        val toPt = PointF(toRect.exactCenterX(), toRect.exactCenterY())
+        ArrowOverlayRenderer.setArrow(ctx, fromPt, toPt, fromRect.width().toFloat())
+        arrowCleared = false
+        statusText = "Play $fromSq → $toSq"
+    }
+
     fun onBoardState(state: BoardState, context: Context, force: Boolean = false) {
         if (state.signature.startsWith("diag|")) return
         noteBoardSeen()
@@ -222,6 +268,17 @@ object EngineCoordinator {
         if (!engineReady.get()) {
             pendingState = state
             ensureStarted(app)
+            return
+        }
+
+        val sig = state.signature
+        if (sig != lastProcessedSignature && !arrowCleared) {
+            ArrowOverlayRenderer.clear()
+            arrowCleared = true
+            arrowInvalidated = true
+            statusText = "Sync..."
+        } else if (arrowInvalidated && sig == lastProcessedSignature && !force) {
+            restoreArrowIfUnchanged(sig)
             return
         }
 
@@ -237,15 +294,19 @@ object EngineCoordinator {
         }
         val playerWhite = userIsWhite
 
+        var gen = 0L
         synchronized(lock) {
-            if (!force && state.signature == lastProcessedSignature) return
+            if (!force && sig == lastProcessedSignature) return
+            // Any analysis still in flight belongs to an older position.
+            analysisGeneration++
+            gen = analysisGeneration
             if (busy.get()) {
                 queuedState = state
                 queuedContext = app
                 return
             }
             busy.set(true)
-            lastProcessedSignature = state.signature
+            lastProcessedSignature = sig
         }
 
         val ti = inferTurn(state)
@@ -254,6 +315,7 @@ object EngineCoordinator {
 
         CoroutineScope(Dispatchers.Default).launch {
             try {
+                if (gen != analysisGeneration) return@launch
                 val myTurn = sideWhite == playerWhite
                 val arr = if (ArrowOverlayRenderer.isReady()) "ok" else "no"
                 val base =
@@ -262,11 +324,13 @@ object EngineCoordinator {
                     "pieces=${state.placement.size} | arr=$arr"
 
                 if (!myTurn) {
+                    if (gen != analysisGeneration) return@launch
                     statusText = "Opponent's turn | $base"
                     if (!arrowCleared) {
                         ArrowOverlayRenderer.clear()
                         arrowCleared = true
                     }
+                    arrowInvalidated = false
                     lastMove = null
                     return@launch
                 }
@@ -284,6 +348,7 @@ object EngineCoordinator {
                         thinkMs
                     )
 
+                    if (gen != analysisGeneration) return@launch
                     if (!isLegalUci(fen, computed)) {
                         statusText = "No legal move | $base"
                         return@launch
@@ -304,6 +369,10 @@ object EngineCoordinator {
                     return@launch
                 }
 
+                if (gen != analysisGeneration) return@launch
+                val seen = latestSeenSignature
+                if (seen != null && seen != state.signature) return@launch
+
                 val fromPt = PointF(
                     fromRect.exactCenterX(),
                     fromRect.exactCenterY()
@@ -316,6 +385,7 @@ object EngineCoordinator {
 
                 ArrowOverlayRenderer.setArrow(app, fromPt, toPt, sqSize)
                 arrowCleared = false
+                arrowInvalidated = false
                 statusText = "Play $fromSq → $toSq | $base"
             } catch (t: Throwable) {
                 statusText = "Err: ${t.message}"
