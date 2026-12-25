@@ -21,25 +21,61 @@ class ChessAccessibilityService : AccessibilityService() {
     @Volatile var active: Boolean = false
         private set
 
-    fun setActive(v: Boolean) { active = v }
+    private val pollRunnable = object : Runnable {
+        override fun run() {
+            if (!active) return
+            pollActiveWindow()
+            mainHandler.postDelayed(this, 1500L)
+        }
+    }
+
+    fun setActive(v: Boolean) {
+        val was = active
+        active = v
+        if (v && !was) {
+            mainHandler.post(pollRunnable)
+        } else if (!v && was) {
+            mainHandler.removeCallbacks(pollRunnable)
+        }
+    }
 
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
         active = EngineCoordinator.isStarted()
         EngineCoordinator.statusText = "Accessibility connected"
+        if (active) {
+            mainHandler.post(pollRunnable)
+        }
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (!active || event == null) return
         val pkg = event.packageName?.toString() ?: return
         if (pkg != "com.chess") return
+
+        EngineCoordinator.noteChessEvent()
+
         val type = event.eventType
         if (type != AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED &&
             type != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
 
+        requestParse()
+    }
+
+    private fun pollActiveWindow() {
+        if (!active) return
+        val root = rootInActiveWindow ?: return
+        val pkg = root.packageName?.toString() ?: return
+        if (pkg != "com.chess") return
+
+        EngineCoordinator.noteChessEvent()
+        requestParse()
+    }
+
+    private fun requestParse() {
         val now = System.currentTimeMillis()
-        if (now - lastParseMs < 500) return
+        if (now - lastParseMs < 500L) return
         if (!parsing.compareAndSet(false, true)) return
         lastParseMs = now
 
@@ -55,8 +91,6 @@ class ChessAccessibilityService : AccessibilityService() {
                     scheduleRetry()
                     return@execute
                 }
-
-                EngineCoordinator.noteBoardSeen()
 
                 val sig = state.signature
                 val now2 = System.currentTimeMillis()
@@ -88,7 +122,6 @@ class ChessAccessibilityService : AccessibilityService() {
                         val root = rootInActiveWindow ?: return@execute
                         val state = BoardState.fromAccessibility(root) ?: return@execute
                         if (state.signature.startsWith("diag|")) return@execute
-                        EngineCoordinator.noteBoardSeen()
                         val sig = state.signature
                         val now2 = System.currentTimeMillis()
                         if (sig != pendingSignature) {
@@ -112,6 +145,7 @@ class ChessAccessibilityService : AccessibilityService() {
     override fun onInterrupt() {}
 
     override fun onDestroy() {
+        runCatching { mainHandler.removeCallbacks(pollRunnable) }
         runCatching { executor.shutdownNow() }
         if (instance === this) instance = null
         super.onDestroy()
