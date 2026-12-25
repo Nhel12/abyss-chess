@@ -45,7 +45,7 @@ class ControlOverlayService : Service() {
         override fun run() {
             val now = System.currentTimeMillis()
             val seen = EngineCoordinator.boardLastSeenMs
-            if (seen > 0L && now - seen > 2500L) {
+            if (seen > 0L && now - seen > 4000L) {
                 EngineCoordinator.onBoardStale()
             }
 
@@ -82,6 +82,7 @@ class ControlOverlayService : Service() {
         try {
             buildRoot()
             wm.addView(root, params)
+            minimize()
         } catch (_: Exception) {}
     }
 
@@ -120,7 +121,7 @@ class ControlOverlayService : Service() {
     private fun buildExpanded(): LinearLayout {
         val dm = resources.displayMetrics
         val panelWidth = (dm.widthPixels - dp(12)).coerceAtLeast(dp(280))
-        val maxPanelHeight = (dm.heightPixels * 0.30f).toInt().coerceAtLeast(dp(140))
+        val maxPanelHeight = (dm.heightPixels * 0.22f).toInt().coerceAtLeast(dp(120))
 
         val outer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -130,6 +131,7 @@ class ControlOverlayService : Service() {
         val scroll = ScrollView(this).apply {
             layoutParams = LinearLayout.LayoutParams(panelWidth, maxPanelHeight)
             isFillViewport = true
+            isVerticalScrollBarEnabled = true
             background = GradientDrawable().apply {
                 setColor(Color.parseColor("#E6101820"))
                 cornerRadius = dp(12).toFloat()
