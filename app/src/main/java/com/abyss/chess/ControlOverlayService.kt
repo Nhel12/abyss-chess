@@ -17,6 +17,7 @@ import android.view.View
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
 
@@ -42,6 +43,12 @@ class ControlOverlayService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     private val statusUpdater = object : Runnable {
         override fun run() {
+            val now = System.currentTimeMillis()
+            val seen = EngineCoordinator.boardLastSeenMs
+            if (seen > 0L && now - seen > 2500L) {
+                EngineCoordinator.onBoardStale()
+            }
+
             statusText?.text = "${EngineCoordinator.statusText}\nCap:OFF Lrn:yes"
             val short = EngineCoordinator.statusText.substringBefore('\n')
             collapsedView?.text = "♞ $short"
@@ -54,7 +61,7 @@ class ControlOverlayService : Service() {
                 autoCollapsedOnce = true
                 minimize()
             }
-            handler.postDelayed(this, 500)
+            handler.postDelayed(this, 400)
         }
     }
 
@@ -113,15 +120,26 @@ class ControlOverlayService : Service() {
     private fun buildExpanded(): LinearLayout {
         val dm = resources.displayMetrics
         val panelWidth = (dm.widthPixels - dp(12)).coerceAtLeast(dp(280))
-        val panel = LinearLayout(this).apply {
+        val maxPanelHeight = (dm.heightPixels * 0.30f).toInt().coerceAtLeast(dp(140))
+
+        val outer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(10), dp(8), dp(10), dp(8))
+            layoutParams = LinearLayout.LayoutParams(panelWidth, LinearLayout.LayoutParams.WRAP_CONTENT)
+        }
+
+        val scroll = ScrollView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(panelWidth, maxPanelHeight)
+            isFillViewport = true
             background = GradientDrawable().apply {
                 setColor(Color.parseColor("#E6101820"))
                 cornerRadius = dp(12).toFloat()
                 setStroke(dp(1), Color.parseColor("#6600FFAA"))
             }
-            layoutParams = LinearLayout.LayoutParams(panelWidth, LinearLayout.LayoutParams.WRAP_CONTENT)
+        }
+
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(10), dp(8), dp(10), dp(8))
         }
 
         val header = LinearLayout(this).apply {
@@ -183,6 +201,7 @@ class ControlOverlayService : Service() {
                     val elo = p + 100
                     EngineCoordinator.targetElo = elo
                     eloLabel?.text = "Elo $elo"
+                    EngineCoordinator.resetLearning()
                 }
                 override fun onStartTrackingTouch(sb: SeekBar?) {}
                 override fun onStopTrackingTouch(sb: SeekBar?) {}
@@ -298,7 +317,10 @@ class ControlOverlayService : Service() {
         panel.addView(sliderRow2)
         panel.addView(row1)
         panel.addView(row2)
-        return panel
+
+        scroll.addView(panel)
+        outer.addView(scroll)
+        return outer
     }
 
     private fun buildCollapsed(): TextView {
