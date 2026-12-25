@@ -1,7 +1,7 @@
 package com.abyss.chess
 
 object AppInfo {
-    const val VERSION_NAME: String = "V218"
+    const val VERSION_NAME: String = "V220"
 
     val instructionsText: String = """
 ABYSS CHESS — SETUP
@@ -16,7 +16,8 @@ ABYSS CHESS — SETUP
 """.trimIndent()
 
     val whatsNew: List<String> = listOf(
-        "Fixed stuck 'Thinking...' — animation flicker no longer orphans the finished analysis",
+        "Engine hang fixed — UCI reader is non-blocking with real timeouts and auto-restart",
+        "Stuck 'Thinking...' fixed — animation flicker no longer orphans the finished analysis",
         "Overlay readiness fix — arrow overlay is added proactively, arr=yes instead of arr=no",
         "Home screen fonts enlarged for readability",
         "Build fix — raised Gradle heap to 4g to stop APK packager OOM on native libs",
