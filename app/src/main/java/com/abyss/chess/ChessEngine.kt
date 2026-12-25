@@ -175,7 +175,7 @@ class ChessEngine {
     fun getBestMove(fen: String, depth: Int, movetimeMs: Int): String {
         if (!ensureRunning()) return ""
         send("stop")
-        drain(30)
+        drain(40)
         lines.clear()
         send("position fen $fen")
         val d = depth.coerceIn(2, 24)
@@ -183,7 +183,7 @@ class ChessEngine {
         send(goCmd)
 
         val deadline = System.currentTimeMillis() +
-            (if (movetimeMs > 0) movetimeMs.toLong() + 2500L else 15000L)
+            (if (movetimeMs > 0) movetimeMs.toLong() + 5000L else 20000L)
 
         while (true) {
             val remaining = deadline - System.currentTimeMillis()
@@ -215,7 +215,7 @@ class ChessEngine {
         send("isready")
         if (!waitFor("readyok", 1000)) lastError = "readyok timeout in getCandidates"
         send("stop")
-        drain(30)
+        drain(40)
         lines.clear()
         send("position fen $fen")
         val d = depth.coerceIn(2, 24)
@@ -224,13 +224,14 @@ class ChessEngine {
 
         val best = LinkedHashMap<String, Int>()
         val deadline = System.currentTimeMillis() +
-            (if (movetimeMs > 0) movetimeMs.toLong() + 3000L else 15000L)
+            (if (movetimeMs > 0) movetimeMs.toLong() + 6000L else 20000L)
         val mpv = Regex(
             """multipv\s+(\d+).*?score\s+cp\s+(-?\d+).*?\bpv\s+([a-h][1-8][a-h][1-8][qrbn]?)""",
             RegexOption.IGNORE_CASE
         )
 
         var sawBestmove = false
+        var bestMoveUci: String? = null
         while (true) {
             val remaining = deadline - System.currentTimeMillis()
             if (remaining <= 0) break
@@ -241,6 +242,9 @@ class ChessEngine {
             } ?: break
             if (line.startsWith("bestmove")) {
                 sawBestmove = true
+                val parts = line.split(" ")
+                val mv = parts.getOrNull(1)?.trim()?.lowercase()
+                if (!mv.isNullOrEmpty() && mv != "(none)") bestMoveUci = mv
                 break
             }
             val m = mpv.find(line) ?: continue
@@ -248,6 +252,10 @@ class ChessEngine {
             val cp = m.groupValues[2].toIntOrNull() ?: continue
             val uci = m.groupValues[3].lowercase()
             if (idx <= n) best.putIfAbsent(uci, cp)
+        }
+
+        if (best.isEmpty() && bestMoveUci != null) {
+            best[bestMoveUci] = 0
         }
 
         if (!sawBestmove && best.isEmpty()) {
