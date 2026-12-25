@@ -113,6 +113,7 @@ object EngineCoordinator {
         runCatching { app.stopService(Intent(app, ScreenCaptureService::class.java)) }
         captureActive = false
         startOverlayService(app)
+        ArrowOverlayRenderer.ensureReady(app)
 
         if (engineReady.get()) {
             ChessAccessibilityService.instance?.setActive(true)
@@ -215,6 +216,7 @@ object EngineCoordinator {
             context.applicationContext,
             !ArrowOverlayRenderer.enabled
         )
+        ArrowOverlayRenderer.ensureReady(context.applicationContext)
         statusText = "Arrow: ${if (ArrowOverlayRenderer.enabled) "ON" else "OFF"}"
     }
 
@@ -288,6 +290,7 @@ object EngineCoordinator {
 
         val app = context.applicationContext
         appCtx = app
+        ArrowOverlayRenderer.ensureReady(app)
 
         if (!engineReady.get()) {
             pendingState = state
@@ -352,7 +355,7 @@ object EngineCoordinator {
             try {
                 if (gen != analysisGeneration) return@launch
                 val myTurn = sideWhite == playerWhite
-                val arr = if (ArrowOverlayRenderer.isReady()) "ok" else "no"
+                val arr = if (ArrowOverlayRenderer.isReady()) "yes" else "no"
                 val base2 =
                     "color=${if (playerWhite) "W" else "B"} | " +
                     "turn=${if (myTurn) "YOU" else "OPP"} | " +
@@ -416,6 +419,7 @@ object EngineCoordinator {
                 val toPt = PointF(toRect.exactCenterX(), toRect.exactCenterY())
                 val sqSize = fromRect.width().toFloat()
 
+                ArrowOverlayRenderer.ensureReady(app)
                 ArrowOverlayRenderer.setArrow(app, fromPt, toPt, sqSize)
                 arrowCleared = false
                 arrowInvalidated = false
