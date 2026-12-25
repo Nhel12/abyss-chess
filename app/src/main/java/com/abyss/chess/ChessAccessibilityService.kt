@@ -25,7 +25,7 @@ class ChessAccessibilityService : AccessibilityService() {
         override fun run() {
             if (!active) return
             pollActiveWindow()
-            mainHandler.postDelayed(this, 180L)
+            mainHandler.postDelayed(this, 150L)
         }
     }
 
@@ -75,7 +75,7 @@ class ChessAccessibilityService : AccessibilityService() {
 
     private fun requestParse() {
         val now = System.currentTimeMillis()
-        if (now - lastParseMs < 110L) return
+        if (now - lastParseMs < 100L) return
         if (!parsing.compareAndSet(false, true)) return
         lastParseMs = now
 
@@ -87,7 +87,12 @@ class ChessAccessibilityService : AccessibilityService() {
                     return@execute
                 }
                 val state = BoardState.fromAccessibility(root)
-                if (state == null || state.signature.startsWith("diag|")) {
+                if (state == null) {
+                    scheduleRetry()
+                    return@execute
+                }
+                if (state.signature.startsWith("diag|")) {
+                    EngineCoordinator.onBoardInvalid()
                     scheduleRetry()
                     return@execute
                 }
@@ -108,7 +113,7 @@ class ChessAccessibilityService : AccessibilityService() {
             EngineCoordinator.onBoardSignatureSeen(sig)
             return
         }
-        if (now - pendingSince < 120L) return
+        if (now - pendingSince < 200L) return
         if (sig == lastSignature) {
             EngineCoordinator.restoreArrowIfUnchanged(sig)
             return
@@ -127,7 +132,10 @@ class ChessAccessibilityService : AccessibilityService() {
                     try {
                         val root = rootInActiveWindow ?: return@execute
                         val state = BoardState.fromAccessibility(root) ?: return@execute
-                        if (state.signature.startsWith("diag|")) return@execute
+                        if (state.signature.startsWith("diag|")) {
+                            EngineCoordinator.onBoardInvalid()
+                            return@execute
+                        }
                         dispatch(state)
                     } catch (_: Throwable) {
                     } finally {
