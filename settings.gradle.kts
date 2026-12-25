@@ -1,3 +1,5 @@
+rootProject.name = "abyss-chess"
+
 pluginManagement {
     repositories {
         maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }
@@ -14,3 +16,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
+
+include(":app")
