@@ -27,6 +27,9 @@ object EngineCoordinator {
     @Volatile var panelExpanded: Boolean = true
     @Volatile var statusText: String = "Idle"
 
+    // Color locked once per game — prevents mid-game flips.
+    @Volatile private var colorLocked: Boolean = false
+
     @Volatile private var lastFen: String? = null
     @Volatile private var lastMove: String? = null
     @Volatile private var lastPlacement: Map<String, Char>? = null
@@ -41,6 +44,24 @@ object EngineCoordinator {
 
     @Volatile var boardLastSeenMs: Long = 0L
         private set
+
+    private val START_PLACEMENT: Map<String, Char> = buildStartPlacement()
+
+    private fun buildStartPlacement(): Map<String, Char> {
+        val m = mutableMapOf<String, Char>()
+        val back = "rnbqkbnr"
+        for (i in 0 until 8) {
+            val f = 'a' + i
+            m["${f}1"] = back[i].uppercaseChar()
+            m["${f}2"] = 'P'
+            m["${f}7"] = 'p'
+            m["${f}8"] = back[i]
+        }
+        return m
+    }
+
+    private fun isStartPosition(p: Map<String, Char>): Boolean =
+        p.size == 32 && p == START_PLACEMENT
 
     private data class TurnInfer(val sideWhite: Boolean, val changed: Boolean, val confident: Boolean)
 
@@ -128,6 +149,7 @@ object EngineCoordinator {
         ArrowOverlayRenderer.clear()
         arrowCleared = true
         boardLastSeenMs = 0L
+        colorLocked = false
         statusText = "Stopped"
     }
 
@@ -141,6 +163,7 @@ object EngineCoordinator {
         queuedContext = null
         ArrowOverlayRenderer.clear()
         arrowCleared = true
+        colorLocked = false
         statusText = "Reset"
     }
 
@@ -158,6 +181,7 @@ object EngineCoordinator {
     fun toggleColor() {
         userIsWhite = !userIsWhite
         autoColor = false
+        colorLocked = true
         statusText = "Color manual: ${if (userIsWhite) "W" else "B"}"
     }
 
@@ -201,6 +225,18 @@ object EngineCoordinator {
             return
         }
 
+        // New game (board back at initial position) → re-detect color.
+        if (isStartPosition(state.placement)) {
+            colorLocked = false
+        }
+
+        // Detect and lock color once per game.
+        if (!colorLocked && (state.orientationKnown || state.placement.size >= 16)) {
+            userIsWhite = state.playerIsWhite
+            colorLocked = true
+        }
+        val playerWhite = userIsWhite
+
         synchronized(lock) {
             if (!force && state.signature == lastProcessedSignature) return
             if (busy.get()) {
@@ -211,10 +247,6 @@ object EngineCoordinator {
             busy.set(true)
             lastProcessedSignature = state.signature
         }
-
-        val playerWhite = state.playerIsWhite
-        userIsWhite = playerWhite
-        autoColor = true
 
         val ti = inferTurn(state)
         val sideWhite = ti.sideWhite
