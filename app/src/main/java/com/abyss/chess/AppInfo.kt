@@ -1,7 +1,7 @@
 package com.abyss.chess
 
 object AppInfo {
-    const val VERSION_NAME: String = "V188"
+    const val VERSION_NAME: String = "V190"
 
     val instructionsText: String = """
 ABYSS CHESS — SETUP INSTRUCTIONS
@@ -34,6 +34,7 @@ Tap STOP EVERYTHING to shut down all services.
 """.trimIndent()
 
     val whatsNew: List<String> = listOf(
+        "Build fix — manual Elo focus check corrected (isFocused)",
         "Setup instructions added at the bottom of the main app screen",
         "Arrow clears immediately on invalid/animation board states — no lingering or duplicate arrows",
         "Engine now evaluates multiple plans (MultiPV 4) at deeper search for a more decisive best move",
