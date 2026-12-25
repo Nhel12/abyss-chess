@@ -42,6 +42,7 @@ object EngineCoordinator {
     @Volatile private var appCtx: Context? = null
     @Volatile private var arrowCleared = true
     @Volatile private var arrowInvalidated = false
+    @Volatile private var arrowSignature: String? = null
     @Volatile private var latestSeenSignature: String? = null
     @Volatile private var analysisGeneration: Long = 0L
 
@@ -70,9 +71,7 @@ object EngineCoordinator {
         val sideWhite: Boolean,
         val changed: Boolean,
         val confident: Boolean,
-        val samePlacement: Boolean,
-        val movedWhite: Boolean,
-        val movedBlack: Boolean
+        val samePlacement: Boolean
     )
 
     private data class TurnRes(val sideWhite: Boolean, val accepted: Boolean)
@@ -90,10 +89,22 @@ object EngineCoordinator {
         ArrowOverlayRenderer.clear()
         arrowCleared = true
         arrowInvalidated = false
+        arrowSignature = null
         latestSeenSignature = null
         lastMove = null
         lastFen = null
         statusText = "No board"
+    }
+
+    fun onBoardInvalid() {
+        if (arrowCleared && lastMove == null) return
+        ArrowOverlayRenderer.clear()
+        arrowCleared = true
+        arrowInvalidated = false
+        arrowSignature = null
+        lastMove = null
+        lastFen = null
+        statusText = "Sync..."
     }
 
     fun ensureStarted(context: Context): Boolean {
@@ -163,6 +174,7 @@ object EngineCoordinator {
         ArrowOverlayRenderer.clear()
         arrowCleared = true
         arrowInvalidated = false
+        arrowSignature = null
         latestSeenSignature = null
         analysisGeneration++
         boardLastSeenMs = 0L
@@ -181,6 +193,7 @@ object EngineCoordinator {
         ArrowOverlayRenderer.clear()
         arrowCleared = true
         arrowInvalidated = false
+        arrowSignature = null
         latestSeenSignature = null
         analysisGeneration++
         colorLocked = false
@@ -224,12 +237,18 @@ object EngineCoordinator {
     fun isLearned(): Boolean = true
 
     fun onBoardSignatureSeen(signature: String) {
+        if (signature.startsWith("diag|")) {
+            onBoardInvalid()
+            return
+        }
         latestSeenSignature = signature
         if (signature == lastProcessedSignature) return
         if (arrowCleared) return
         ArrowOverlayRenderer.clear()
         arrowCleared = true
         arrowInvalidated = true
+        arrowSignature = null
+        lastMove = null
         statusText = "Sync..."
     }
 
@@ -251,11 +270,15 @@ object EngineCoordinator {
         val toPt = PointF(toRect.exactCenterX(), toRect.exactCenterY())
         ArrowOverlayRenderer.setArrow(ctx, fromPt, toPt, fromRect.width().toFloat())
         arrowCleared = false
+        arrowSignature = signature
         statusText = "Play $fromSq → $toSq"
     }
 
     fun onBoardState(state: BoardState, context: Context, force: Boolean = false) {
-        if (state.signature.startsWith("diag|")) return
+        if (state.signature.startsWith("diag|")) {
+            onBoardInvalid()
+            return
+        }
         noteBoardSeen()
 
         val app = context.applicationContext
@@ -268,11 +291,23 @@ object EngineCoordinator {
             return
         }
 
+        // Any new signature invalidates the current arrow immediately.
+        if (!arrowCleared && arrowSignature != null && state.signature != arrowSignature) {
+            ArrowOverlayRenderer.clear()
+            arrowCleared = true
+            arrowInvalidated = false
+            arrowSignature = null
+            lastMove = null
+            statusText = "Sync..."
+        }
+
         val sig = state.signature
         if (sig != lastProcessedSignature && !arrowCleared) {
             ArrowOverlayRenderer.clear()
             arrowCleared = true
             arrowInvalidated = true
+            arrowSignature = null
+            lastMove = null
             statusText = "Sync..."
         } else if (arrowInvalidated && sig == lastProcessedSignature && !force) {
             restoreArrowIfUnchanged(sig)
@@ -329,6 +364,7 @@ object EngineCoordinator {
                         arrowCleared = true
                     }
                     arrowInvalidated = false
+                    arrowSignature = null
                     lastMove = null
                     return@launch
                 }
@@ -381,6 +417,7 @@ object EngineCoordinator {
                 ArrowOverlayRenderer.setArrow(app, fromPt, toPt, sqSize)
                 arrowCleared = false
                 arrowInvalidated = false
+                arrowSignature = state.signature
                 statusText = "Play $fromSq → $toSq | $base2"
             } catch (t: Throwable) {
                 statusText = "Err: ${t.message}"
@@ -416,15 +453,6 @@ object EngineCoordinator {
             return TurnRes(ti.sideWhite, true)
         }
 
-        if (ti.changed && accSide != null) {
-            if (ti.movedWhite && ti.movedBlack) {
-                return TurnRes(accSide, true)
-            }
-            if (!ti.movedWhite && !ti.movedBlack) {
-                return TurnRes(!accSide, true)
-            }
-        }
-
         if (acceptedPlacement == null) {
             return TurnRes(state.sideToMove, true)
         }
@@ -453,7 +481,7 @@ object EngineCoordinator {
         if (prev == null || prev == state.placement) {
             val s = if (state.turnKnown) state.sideToMove
             else (prevSide ?: state.sideToMove)
-            return TurnInfer(s, false, false, true, false, false)
+            return TurnInfer(s, false, false, true)
         }
 
         var movedWhite = false
@@ -472,9 +500,9 @@ object EngineCoordinator {
         val side = when {
             movedWhite && !movedBlack -> false
             movedBlack && !movedWhite -> true
-            else -> prevSide ?: state.sideToMove
+            else -> if (state.turnKnown) state.sideToMove else (prevSide ?: state.sideToMove)
         }
-        return TurnInfer(side, true, confident, false, movedWhite, movedBlack)
+        return TurnInfer(side, true, confident, false)
     }
 
     fun onFrame(context: Context, screen: android.graphics.Bitmap) {}
