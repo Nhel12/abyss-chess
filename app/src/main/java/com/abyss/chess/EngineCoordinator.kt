@@ -70,10 +70,12 @@ object EngineCoordinator {
         val sideWhite: Boolean,
         val changed: Boolean,
         val confident: Boolean,
-        val samePlacement: Boolean
+        val samePlacement: Boolean,
+        val movedWhite: Boolean,
+        val movedBlack: Boolean
     )
 
-    private data class TurnRes(val sideWhite: Boolean, val reliable: Boolean, val accepted: Boolean)
+    private data class TurnRes(val sideWhite: Boolean, val accepted: Boolean)
 
     fun noteChessEvent() {
         boardLastSeenMs = System.currentTimeMillis()
@@ -288,8 +290,16 @@ object EngineCoordinator {
         val playerWhite = userIsWhite
 
         var gen = 0L
+        var sideWhite: Boolean = state.sideToMove
         synchronized(lock) {
             if (!force && sig == lastProcessedSignature) return
+            val ti = inferTurn(state)
+            val tr = resolveTurn(state, ti)
+            sideWhite = tr.sideWhite
+            if (tr.accepted) {
+                acceptedPlacement = state.placement
+                acceptedSideToMove = sideWhite
+            }
             analysisGeneration++
             gen = analysisGeneration
             if (busy.get()) {
@@ -301,30 +311,9 @@ object EngineCoordinator {
             lastProcessedSignature = sig
         }
 
-        val ti = inferTurn(state)
-        val tr = resolveTurn(state, ti)
-        val sideWhite = tr.sideWhite
-        if (tr.accepted) {
-            acceptedPlacement = state.placement
-            acceptedSideToMove = sideWhite
-        }
-
         CoroutineScope(Dispatchers.Default).launch {
             try {
                 if (gen != analysisGeneration) return@launch
-                val base = "color=${if (playerWhite) "W" else "B"} | pieces=${state.placement.size}"
-
-                if (!tr.reliable) {
-                    statusText = "Sync turn... | $base"
-                    if (!arrowCleared) {
-                        ArrowOverlayRenderer.clear()
-                        arrowCleared = true
-                    }
-                    arrowInvalidated = false
-                    lastMove = null
-                    return@launch
-                }
-
                 val myTurn = sideWhite == playerWhite
                 val arr = if (ArrowOverlayRenderer.isReady()) "ok" else "no"
                 val base2 =
@@ -414,31 +403,33 @@ object EngineCoordinator {
     }
 
     private fun resolveTurn(state: BoardState, ti: TurnInfer): TurnRes {
-        val start = isStartPosition(state.placement)
-
-        if (state.turnKnown) {
-            return TurnRes(state.sideToMove, true, true)
-        }
-
-        if (start) {
-            return TurnRes(true, true, true)
-        }
-
-        if (ti.changed && ti.confident) {
-            return TurnRes(ti.sideWhite, true, true)
-        }
+        if (state.turnKnown) return TurnRes(state.sideToMove, true)
+        if (isStartPosition(state.placement)) return TurnRes(true, true)
 
         val accSide = acceptedSideToMove
 
         if (ti.samePlacement && accSide != null) {
-            return TurnRes(accSide, true, false)
+            return TurnRes(accSide, true)
+        }
+
+        if (ti.changed && ti.confident) {
+            return TurnRes(ti.sideWhite, true)
+        }
+
+        if (ti.changed && accSide != null) {
+            if (ti.movedWhite && ti.movedBlack) {
+                return TurnRes(accSide, true)
+            }
+            if (!ti.movedWhite && !ti.movedBlack) {
+                return TurnRes(!accSide, true)
+            }
         }
 
         if (acceptedPlacement == null) {
-            return TurnRes(state.sideToMove, true, true)
+            return TurnRes(state.sideToMove, true)
         }
 
-        return TurnRes(ti.sideWhite, false, false)
+        return TurnRes(accSide ?: ti.sideWhite, true)
     }
 
     private fun isLegalUci(fen: String, uci: String): Boolean {
@@ -462,7 +453,7 @@ object EngineCoordinator {
         if (prev == null || prev == state.placement) {
             val s = if (state.turnKnown) state.sideToMove
             else (prevSide ?: state.sideToMove)
-            return TurnInfer(s, false, false, true)
+            return TurnInfer(s, false, false, true, false, false)
         }
 
         var movedWhite = false
@@ -481,9 +472,9 @@ object EngineCoordinator {
         val side = when {
             movedWhite && !movedBlack -> false
             movedBlack && !movedWhite -> true
-            else -> if (state.turnKnown) state.sideToMove else (prevSide ?: state.sideToMove)
+            else -> prevSide ?: state.sideToMove
         }
-        return TurnInfer(side, true, confident, false)
+        return TurnInfer(side, true, confident, false, movedWhite, movedBlack)
     }
 
     fun onFrame(context: Context, screen: android.graphics.Bitmap) {}
