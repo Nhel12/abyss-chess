@@ -20,6 +20,10 @@ class ChessEngine {
     @Volatile var lastError: String = ""
         private set
 
+    private var lastCfgElo: Int = -1
+    private var lastCfgSkill: Int = -1
+    private var lastCfgMultiPv: Int = -1
+
     companion object {
         private const val MAX_LOG = 300
         private val logLock = Any()
@@ -110,6 +114,9 @@ class ChessEngine {
             lastError = "readyok timeout"
             log("start() readyok TIMEOUT")
         }
+        lastCfgElo = -1
+        lastCfgSkill = -1
+        lastCfgMultiPv = -1
         log("start() done alive=${p.isAlive} running=$running")
     }
 
@@ -181,6 +188,9 @@ class ChessEngine {
         writer = null
         process = null
         readerThread = null
+        lastCfgElo = -1
+        lastCfgSkill = -1
+        lastCfgMultiPv = -1
     }
 
     private fun stopInternal() {
@@ -193,6 +203,9 @@ class ChessEngine {
         process = null
         readerThread = null
         lines.clear()
+        lastCfgElo = -1
+        lastCfgSkill = -1
+        lastCfgMultiPv = -1
     }
 
     @Synchronized
@@ -203,23 +216,34 @@ class ChessEngine {
     @Synchronized
     fun configureStrength(elo: Int, skill: Int, multiPv: Int) {
         if (!ensureRunning()) return
-        log("configureStrength elo=$elo skill=$skill multiPv=$multiPv")
-        setOption("MultiPV", multiPv.coerceIn(1, 8).toString())
+        val mpv = multiPv.coerceIn(1, 8)
+        val eloClamped = if (elo >= 1320) elo.coerceIn(1320, 3190) else elo
+        val skillClamped = skill.coerceIn(0, 20)
+
+        if (elo == lastCfgElo && skill == lastCfgSkill && mpv == lastCfgMultiPv) {
+            return
+        }
+        log("configureStrength elo=$elo skill=$skill multiPv=$mpv")
+        setOption("MultiPV", mpv.toString())
 
         if (elo >= 1320) {
             setOption("Skill Level", "20")
             setOption("UCI_LimitStrength", "true")
-            setOption("UCI_Elo", elo.coerceIn(1320, 3190).toString())
+            setOption("UCI_Elo", eloClamped.toString())
         } else {
             setOption("UCI_LimitStrength", "false")
-            setOption("Skill Level", skill.coerceIn(0, 20).toString())
+            setOption("Skill Level", skillClamped.toString())
         }
 
         send("isready")
         if (!waitFor("readyok", 1500)) {
             lastError = "readyok timeout in configureStrength"
             log("configureStrength readyok TIMEOUT")
+            return
         }
+        lastCfgElo = elo
+        lastCfgSkill = skill
+        lastCfgMultiPv = mpv
     }
 
     @Synchronized
@@ -239,7 +263,7 @@ class ChessEngine {
         if (!ensureRunning()) return ""
         log("getBestMove depth=$depth movetime=$movetimeMs fen=$fen")
         send("stop")
-        drain(40)
+        drain(30)
         lines.clear()
         send("position fen $fen")
         val d = depth.coerceIn(2, 24)
@@ -278,14 +302,17 @@ class ChessEngine {
         if (!ensureRunning()) return emptyList()
         val n = multiPv.coerceIn(1, 8)
         log("getCandidates depth=$depth movetime=$movetimeMs multiPv=$n fen=$fen")
-        setOption("MultiPV", n.toString())
-        send("isready")
-        if (!waitFor("readyok", 1000)) {
-            lastError = "readyok timeout in getCandidates"
-            log("getCandidates readyok TIMEOUT")
+        if (lastCfgMultiPv != n) {
+            setOption("MultiPV", n.toString())
+            send("isready")
+            if (!waitFor("readyok", 1000)) {
+                lastError = "readyok timeout in getCandidates"
+                log("getCandidates readyok TIMEOUT")
+            }
+            lastCfgMultiPv = n
         }
         send("stop")
-        drain(40)
+        drain(30)
         lines.clear()
         send("position fen $fen")
         val d = depth.coerceIn(2, 24)
