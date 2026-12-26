@@ -353,9 +353,16 @@ class ChessEngine {
             return emptyList()
         }
 
-        val out = best.entries
+        val out = ArrayList<Candidate>()
+        if (bestMoveUci != null) {
+            val sc = best[bestMoveUci] ?: 0
+            out.add(Candidate(bestMoveUci, sc))
+        }
+        best.entries
             .map { Candidate(it.key, it.value) }
             .sortedByDescending { it.scoreCp }
+            .forEach { if (it.uci != bestMoveUci) out.add(it) }
+
         log("getCandidates result=${out.joinToString { "${it.uci}:${it.scoreCp}" }}")
         return out
     }
