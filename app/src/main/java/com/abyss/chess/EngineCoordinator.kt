@@ -44,6 +44,7 @@ object EngineCoordinator {
     @Volatile private var lastState: BoardState? = null
     @Volatile private var appCtx: Context? = null
     @Volatile private var arrowCleared = true
+    @Volatile private var arrowInvalidated = false
     @Volatile private var latestSeenSignature: String? = null
     @Volatile private var analysisGeneration: Long = 0L
     @Volatile private var failedSignature: String? = null
@@ -141,6 +142,7 @@ object EngineCoordinator {
         if (arrowCleared && lastMove == null) return
         ArrowOverlayRenderer.clear()
         arrowCleared = true
+        arrowInvalidated = false
         latestSeenSignature = null
         lastMove = null
         lastFen = null
@@ -151,14 +153,51 @@ object EngineCoordinator {
     fun onBoardInvalid() {
         val now = System.currentTimeMillis()
         lastDiagMs = now
-        // Hold the last valid board through diag for up to 2s. A diag frame is
-        // usually a tree-walk timeout mid-animation — the next valid poll comes
-        // 200-400ms later. Only drop to Sync if diag persists past 2s.
         val sinceValid = now - boardLastValidMs
         if (boardLastValidMs > 0L && sinceValid < 2000L) return
         if (statusText.contains("Capture active") || statusText.startsWith("Play ") || statusText.startsWith("Thinking")) {
             statusText = "Sync..."
         }
+    }
+
+    /**
+     * Fired from the accessibility service the moment an event whose source
+     * looks piece-related (piece name or square notation) arrives. This is the
+     * fastest possible signal that the player touched a piece — we clear the
+     * arrow before the tree walk even starts.
+     */
+    fun onPieceMoveEvent() {
+        if (arrowCleared) return
+        ArrowOverlayRenderer.clear()
+        arrowCleared = true
+        arrowInvalidated = true
+        statusText = "Sync..."
+    }
+
+    /**
+     * Restore the arrow from lastState/lastMove when the board is confirmed
+     * unchanged (speculative clear on an event that didn't result in a move).
+     */
+    fun tryRestoreArrow(signature: String): Boolean {
+        if (!arrowInvalidated) return false
+        if (signature != lastProcessedSignature) return false
+        val st = lastState ?: return false
+        if (st.signature != signature) return false
+        val mv = lastMove ?: return false
+        if (mv.length < 4) return false
+        val ctx = appCtx ?: return false
+        val fromSq = mv.substring(0, 2)
+        val toSq = mv.substring(2, 4)
+        val fromRect = st.squareRects[fromSq] ?: return false
+        val toRect = st.squareRects[toSq] ?: return false
+        val fromPt = PointF(fromRect.exactCenterX(), fromRect.exactCenterY())
+        val toPt = PointF(toRect.exactCenterX(), toRect.exactCenterY())
+        ArrowOverlayRenderer.ensureReady(ctx)
+        ArrowOverlayRenderer.setArrow(ctx, fromPt, toPt, fromRect.width().toFloat())
+        arrowCleared = false
+        arrowInvalidated = false
+        statusText = "Play $fromSq → $toSq${promoLabel(mv)}"
+        return true
     }
 
     fun ensureStarted(context: Context): Boolean {
@@ -246,6 +285,7 @@ object EngineCoordinator {
         fenMoveCache.clear()
         ArrowOverlayRenderer.clear()
         arrowCleared = true
+        arrowInvalidated = false
         latestSeenSignature = null
         analysisGeneration++
         boardLastSeenMs = 0L
@@ -267,6 +307,7 @@ object EngineCoordinator {
         fenMoveCache.clear()
         ArrowOverlayRenderer.clear()
         arrowCleared = true
+        arrowInvalidated = false
         latestSeenSignature = null
         analysisGeneration++
         colorLocked = false
@@ -320,6 +361,12 @@ object EngineCoordinator {
             return
         }
         latestSeenSignature = signature
+        if (signature != lastProcessedSignature && !arrowCleared) {
+            ArrowOverlayRenderer.clear()
+            arrowCleared = true
+            arrowInvalidated = true
+            statusText = "Sync..."
+        }
     }
 
     fun onBoardState(state: BoardState, context: Context, force: Boolean = false) {
@@ -411,6 +458,7 @@ object EngineCoordinator {
                         ArrowOverlayRenderer.clear()
                         arrowCleared = true
                     }
+                    arrowInvalidated = false
                     lastMove = null
                     return@launch
                 }
@@ -442,6 +490,7 @@ object EngineCoordinator {
                             statusText = "Engine timeout | $base2"
                             ArrowOverlayRenderer.clear()
                             arrowCleared = true
+                            arrowInvalidated = true
                             lastMove = null
                             lastFen = null
                             return@launch
@@ -469,6 +518,7 @@ object EngineCoordinator {
                 if (seen != null && seen != state.signature) {
                     ArrowOverlayRenderer.clear()
                     arrowCleared = true
+                    arrowInvalidated = true
                     statusText = "Sync..."
                     return@launch
                 }
@@ -480,10 +530,12 @@ object EngineCoordinator {
                 ArrowOverlayRenderer.ensureReady(app)
                 ArrowOverlayRenderer.setArrow(app, fromPt, toPt, sqSize)
                 arrowCleared = false
+                arrowInvalidated = false
                 statusText = "Play $fromSq → $toSq${promoLabel(move)} | $base2"
             } catch (t: Throwable) {
                 failedSignature = sig
                 statusText = "Err: ${t.message}"
+                arrowInvalidated = true
                 lastMove = null
                 lastFen = null
             } finally {
