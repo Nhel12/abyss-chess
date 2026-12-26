@@ -1,7 +1,7 @@
 package com.abyss.chess
 
 object AppInfo {
-    const val VERSION_NAME: String = "V251"
+    const val VERSION_NAME: String = "V253"
 
     val instructionsText: String = """
 ABYSS CHESS — SETUP
@@ -17,6 +17,7 @@ ABYSS CHESS — SETUP
 """.trimIndent()
 
     val whatsNew: List<String> = listOf(
+        "Build fix — restored onStartTrackingTouch on Elo slider listener",
         "Elo now drives depth and think automatically — 2500 sets depth 18 / think 1200",
         "Elo hard-capped at 3200 — anything above clamps down to 3200",
         "Arrow flicker fixed — clear is debounced 120ms; ghost animation frames no longer blink it",
