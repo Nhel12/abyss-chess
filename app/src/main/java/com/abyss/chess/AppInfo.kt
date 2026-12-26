@@ -1,7 +1,7 @@
 package com.abyss.chess
 
 object AppInfo {
-    const val VERSION_NAME: String = "V272"
+    const val VERSION_NAME: String = "V274"
 
     val instructionsText: String = """
 ABYSS CHESS — SETUP
@@ -17,6 +17,8 @@ ABYSS CHESS — SETUP
 """.trimIndent()
 
     val whatsNew: List<String> = listOf(
+        "Arrow flicker fixed — restore path gated by 3s grace period after piece move event",
+        "Delayed arrow clearing fixed — arrow clears after 2s of board parse failure",
         "Diagnostic build — logs every arrow clear/draw and every status change with a tag",
         "Stockfish depth info filtered out of log so the trace isn't pushed out",
         "No behavior change — this build is for tracing, next build will fix the cause it reveals",
