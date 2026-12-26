@@ -12,6 +12,9 @@ import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicBoolean
 
 object EngineCoordinator {
+    private const val RESTORE_GRACE_MS = 3000L
+    private const val BOARD_INVALID_CLEAR_MS = 2000L
+
     private val engine = ChessEngine()
     private val engineReady = AtomicBoolean(false)
     private val engineStarting = AtomicBoolean(false)
@@ -48,6 +51,9 @@ object EngineCoordinator {
     @Volatile private var latestSeenSignature: String? = null
     @Volatile private var analysisGeneration: Long = 0L
     @Volatile private var failedSignature: String? = null
+
+    @Volatile private var lastPieceEventMs: Long = 0L
+    @Volatile private var lastBlockedLogMs: Long = 0L
 
     private val fenMoveCache = HashMap<String, String>()
 
@@ -160,13 +166,20 @@ object EngineCoordinator {
         val now = System.currentTimeMillis()
         lastDiagMs = now
         val sinceValid = now - boardLastValidMs
-        if (boardLastValidMs > 0L && sinceValid < 2000L) return
+        if (boardLastValidMs > 0L && sinceValid < BOARD_INVALID_CLEAR_MS) return
+        if (!arrowCleared) {
+            ChessEngine.log("C.clearInvalid")
+            ArrowOverlayRenderer.clear()
+            arrowCleared = true
+        }
+        arrowInvalidated = false
         if (statusText.contains("Capture active") || statusText.startsWith("Play ") || statusText.startsWith("Thinking")) {
             setStatus("Sync...")
         }
     }
 
     fun onPieceMoveEvent() {
+        lastPieceEventMs = System.currentTimeMillis()
         if (arrowCleared) return
         ChessEngine.log("C.clearEvt")
         ArrowOverlayRenderer.clear()
@@ -178,6 +191,15 @@ object EngineCoordinator {
     fun tryRestoreArrow(signature: String): Boolean {
         if (!arrowInvalidated) return false
         if (signature != lastProcessedSignature) return false
+        val now = System.currentTimeMillis()
+        val age = now - lastPieceEventMs
+        if (age < RESTORE_GRACE_MS) {
+            if (now - lastBlockedLogMs > 1000L) {
+                ChessEngine.log("C.restoreBlocked age=${age}ms")
+                lastBlockedLogMs = now
+            }
+            return false
+        }
         val st = lastState ?: return false
         if (st.signature != signature) return false
         val mv = lastMove ?: return false
@@ -290,6 +312,8 @@ object EngineCoordinator {
         boardLastSeenMs = 0L
         boardLastValidMs = 0L
         lastDiagMs = 0L
+        lastPieceEventMs = 0L
+        lastBlockedLogMs = 0L
         colorLocked = false
         setStatus("Stopped")
     }
@@ -310,6 +334,8 @@ object EngineCoordinator {
         arrowInvalidated = false
         latestSeenSignature = null
         analysisGeneration++
+        lastPieceEventMs = 0L
+        lastBlockedLogMs = 0L
         colorLocked = false
         setStatus("Reset")
     }
