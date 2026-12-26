@@ -296,12 +296,14 @@ class ChessEngine {
         val deadline = System.currentTimeMillis() +
             (if (movetimeMs > 0) movetimeMs.toLong() + 6000L else 20000L)
         val mpv = Regex(
-            """multipv\s+(\d+).*?score\s+cp\s+(-?\d+).*?\bpv\s+([a-h][1-8][a-h][1-8][qrbn]?)""",
+            """multipv\s+(\d+).*?score\s+(cp|mate)\s+(-?\d+).*?\bpv\s+([a-h][1-8][a-h][1-8][qrbn]?)""",
             RegexOption.IGNORE_CASE
         )
+        val depthRe = Regex("""\bdepth\s+(\d+)\b""", RegexOption.IGNORE_CASE)
 
         var sawBestmove = false
         var bestMoveUci: String? = null
+        var currentDepth = -1
         while (true) {
             val remaining = deadline - System.currentTimeMillis()
             if (remaining <= 0) break
@@ -318,11 +320,25 @@ class ChessEngine {
                 log("getCandidates got bestmove=$mv")
                 break
             }
+            if (line.startsWith("info depth")) {
+                depthRe.find(line)?.let { dm ->
+                    val dep = dm.groupValues[1].toIntOrNull() ?: 0
+                    if (dep > currentDepth) {
+                        currentDepth = dep
+                        best.clear()
+                    }
+                }
+            }
             val m = mpv.find(line) ?: continue
             val idx = m.groupValues[1].toIntOrNull() ?: continue
-            val cp = m.groupValues[2].toIntOrNull() ?: continue
-            val uci = m.groupValues[3].lowercase()
-            if (idx <= n) best.putIfAbsent(uci, cp)
+            val scoreType = m.groupValues[2].lowercase()
+            val scoreVal = m.groupValues[3].toIntOrNull() ?: continue
+            val cp = if (scoreType == "cp") scoreVal else {
+                if (scoreVal > 0) 30000 - scoreVal * 100
+                else -30000 - scoreVal * 100
+            }
+            val uci = m.groupValues[4].lowercase()
+            if (idx <= n) best[uci] = cp
         }
 
         if (best.isEmpty() && bestMoveUci != null) {
