@@ -73,6 +73,17 @@ object EngineCoordinator {
     private fun isStartPosition(p: Map<String, Char>): Boolean =
         p.size == 32 && p == START_PLACEMENT
 
+    private fun promoLabel(move: String): String {
+        if (move.length < 5) return ""
+        return when (move[4].uppercaseChar()) {
+            'Q' -> "=Q"
+            'R' -> "=R"
+            'B' -> "=B"
+            'N' -> "=N"
+            else -> ""
+        }
+    }
+
     private data class TurnInfer(
         val sideWhite: Boolean,
         val changed: Boolean,
@@ -295,7 +306,7 @@ object EngineCoordinator {
         ArrowOverlayRenderer.setArrow(ctx, fromPt, toPt, fromRect.width().toFloat())
         arrowCleared = false
         arrowSignature = signature
-        statusText = "Play $fromSq → $toSq"
+        statusText = "Play $fromSq → $toSq${promoLabel(mv)}"
         return true
     }
 
@@ -476,7 +487,7 @@ object EngineCoordinator {
                 arrowCleared = false
                 arrowInvalidated = false
                 arrowSignature = state.signature
-                statusText = "Play $fromSq → $toSq | $base2"
+                statusText = "Play $fromSq → $toSq${promoLabel(move)} | $base2"
             } catch (t: Throwable) {
                 failedSignature = sig
                 statusText = "Err: ${t.message}"
