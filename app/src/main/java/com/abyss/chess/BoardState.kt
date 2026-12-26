@@ -14,9 +14,9 @@ data class BoardState(
     val signature: String
 ) {
     companion object {
-        private const val MAX_NODES = 600
-        private const val MAX_DEPTH = 20
-        private const val MAX_WALK_MS = 300L
+        private const val MAX_NODES = 1200
+        private const val MAX_DEPTH = 28
+        private const val MAX_WALK_MS = 800L
         private const val MAX_LABEL = 120
 
         private val PIECE_RE = Regex(
@@ -157,7 +157,6 @@ data class BoardState(
             val turnKnown = sideToMove != null
             val stm = sideToMove ?: playerIsWhite
             val fen = buildFen(pieces, stm, null)
-            // Signature is placement only — turn label flicker no longer changes it.
             val sig = pieces.entries.sortedBy { it.key }
                 .joinToString(",") { "${it.key}${it.value}" }
             return BoardState(pieces, stm, turnKnown, playerIsWhite, orientationKnown, rects, fen, sig)
