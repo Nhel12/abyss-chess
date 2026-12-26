@@ -49,11 +49,14 @@ object EngineCoordinator {
     @Volatile private var latestSeenSignature: String? = null
     @Volatile private var analysisGeneration: Long = 0L
     @Volatile private var failedSignature: String? = null
+    @Volatile private var pendingClearSig: String? = null
 
     private val fenMoveCache = HashMap<String, String>()
 
     @Volatile var boardLastSeenMs: Long = 0L
         private set
+
+    private val clearRunnable = Runnable { runPendingClear() }
 
     private val START_PLACEMENT: Map<String, Char> = buildStartPlacement()
 
@@ -101,6 +104,38 @@ object EngineCoordinator {
         noteChessEvent()
     }
 
+    fun applyEloScaling() {
+        val e = targetElo
+        depth = when {
+            e >= 3200 -> 22
+            e >= 2800 -> 20
+            e >= 2400 -> 18
+            e >= 2000 -> 16
+            e >= 1600 -> 14
+            e >= 1200 -> 12
+            e >= 800 -> 10
+            e >= 400 -> 8
+            else -> 6
+        }
+        thinkMs = when {
+            e >= 3200 -> 1600
+            e >= 2800 -> 1400
+            e >= 2400 -> 1200
+            e >= 2000 -> 1000
+            e >= 1600 -> 800
+            e >= 1200 -> 600
+            e >= 800 -> 450
+            e >= 400 -> 300
+            else -> 200
+        }
+    }
+
+    fun onEloChanged() {
+        applyEloScaling()
+        failedSignature = null
+        fenMoveCache.clear()
+    }
+
     fun onBoardStale() {
         if (arrowCleared && lastMove == null) return
         ArrowOverlayRenderer.clear()
@@ -108,6 +143,8 @@ object EngineCoordinator {
         arrowInvalidated = false
         arrowSignature = null
         latestSeenSignature = null
+        pendingClearSig = null
+        main.removeCallbacks(clearRunnable)
         lastMove = null
         lastFen = null
         failedSignature = null
@@ -121,6 +158,8 @@ object EngineCoordinator {
         arrowInvalidated = true
         arrowSignature = null
         latestSeenSignature = null
+        pendingClearSig = null
+        main.removeCallbacks(clearRunnable)
         analysisGeneration++
         statusText = "Sync..."
     }
@@ -195,6 +234,8 @@ object EngineCoordinator {
         lastState = null
         failedSignature = null
         fenMoveCache.clear()
+        pendingClearSig = null
+        main.removeCallbacks(clearRunnable)
         ArrowOverlayRenderer.clear()
         arrowCleared = true
         arrowInvalidated = false
@@ -216,6 +257,8 @@ object EngineCoordinator {
         queuedContext = null
         failedSignature = null
         fenMoveCache.clear()
+        pendingClearSig = null
+        main.removeCallbacks(clearRunnable)
         ArrowOverlayRenderer.clear()
         arrowCleared = true
         arrowInvalidated = false
@@ -274,11 +317,28 @@ object EngineCoordinator {
         }
         latestSeenSignature = signature
         if (signature == lastProcessedSignature) {
+            pendingClearSig = null
+            main.removeCallbacks(clearRunnable)
             if (arrowInvalidated) {
                 restoreArrowIfUnchanged(signature)
             }
             return
         }
+        if (arrowCleared) {
+            pendingClearSig = null
+            return
+        }
+        if (pendingClearSig == signature) return
+        pendingClearSig = signature
+        main.removeCallbacks(clearRunnable)
+        main.postDelayed(clearRunnable, 120L)
+    }
+
+    private fun runPendingClear() {
+        val p = pendingClearSig ?: return
+        pendingClearSig = null
+        if (p == lastProcessedSignature) return
+        if (latestSeenSignature != p) return
         if (arrowCleared) return
         ArrowOverlayRenderer.clear()
         arrowCleared = true
@@ -346,6 +406,8 @@ object EngineCoordinator {
                 return
             }
         } else {
+            pendingClearSig = null
+            main.removeCallbacks(clearRunnable)
             if (!arrowCleared) {
                 ArrowOverlayRenderer.clear()
                 arrowCleared = true
