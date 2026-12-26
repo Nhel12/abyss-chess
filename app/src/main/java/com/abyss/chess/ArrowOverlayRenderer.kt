@@ -20,6 +20,8 @@ object ArrowOverlayRenderer {
     private val main = Handler(Looper.getMainLooper())
     private val genLock = Any()
     private var generation = 0L
+    private var clearCount = 0
+    private var setCount = 0
 
     private var wm: WindowManager? = null
     private var view: ArrowView? = null
@@ -67,6 +69,9 @@ object ArrowOverlayRenderer {
         lastFrom = f; lastTo = t; lastSq = sqSize
         if (!changed && !cleared && isReady()) return
 
+        val n = ++setCount
+        ChessEngine.log("R.set#$n f=${f.x.toInt()},${f.y.toInt()} t=${t.x.toInt()},${t.y.toInt()} cleared=$cleared")
+
         val g = synchronized(genLock) { generation }
         val app = context.applicationContext
         main.post {
@@ -89,6 +94,8 @@ object ArrowOverlayRenderer {
     }
 
     fun clear() {
+        val n = ++clearCount
+        ChessEngine.log("R.clear#$n")
         val g = synchronized(genLock) { ++generation }
         main.post { clearInternal() }
     }
