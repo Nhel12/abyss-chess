@@ -116,7 +116,9 @@ class ChessAccessibilityService : AccessibilityService() {
         if (now - pendingSince < 200L) return
         if (sig == lastSignature) {
             if (!EngineCoordinator.restoreArrowIfUnchanged(sig)) {
-                EngineCoordinator.onBoardState(state, this, force = true)
+                if (!EngineCoordinator.isBusy()) {
+                    EngineCoordinator.onBoardState(state, this, force = true)
+                }
             }
             return
         }
