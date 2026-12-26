@@ -1,7 +1,7 @@
 package com.abyss.chess
 
 object AppInfo {
-    const val VERSION_NAME: String = "V229"
+    const val VERSION_NAME: String = "V232"
 
     val instructionsText: String = """
 ABYSS CHESS — SETUP
@@ -13,9 +13,12 @@ ABYSS CHESS — SETUP
 5) Tap COLOR in the panel if auto color is wrong
 6) Make the move shown by the arrow — it clears after the board changes
 7) Drag panel title to move; – minimizes; RESET new game; STOP shuts down
+8) Tap Logs in the panel to view engine UCI log, Copy shares it
 """.trimIndent()
 
     val whatsNew: List<String> = listOf(
+        "Engine Log popup added — Logs button opens overlay with Copy, Clear, Close",
+        "In-memory log ring buffer (300 lines) — no file permission needed to read it",
         "Arrow wavering fixed — side-to-move locked to placement; flickering turn label can't flip the FEN",
         "Move cached per FEN — same position always shows the same arrow",
         "Hard 9s watchdog — 'Thinking...' can no longer hang; drops to Engine timeout instead",
