@@ -254,6 +254,7 @@ class ControlOverlayService : Service() {
                         eloInput?.setText(elo.toString())
                     }
                 }
+                override fun onStartTrackingTouch(sb: SeekBar?) {}
                 override fun onStopTrackingTouch(sb: SeekBar?) {
                     EngineCoordinator.onEloChanged()
                     syncScaledControls()
