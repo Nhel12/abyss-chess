@@ -23,6 +23,9 @@ class ChessAccessibilityService : AccessibilityService() {
     @Volatile var active: Boolean = false
         private set
 
+    private val pieceNames = Regex("""\b(Pawn|Knight|Bishop|Rook|Queen|King)\b""")
+    private val squarePattern = Regex("""[a-h][1-8]""")
+
     private val pollRunnable = object : Runnable {
         override fun run() {
             if (!active) {
@@ -64,6 +67,19 @@ class ChessAccessibilityService : AccessibilityService() {
         }
     }
 
+    private fun looksLikePieceEvent(event: AccessibilityEvent): Boolean {
+        try {
+            val src = event.source ?: return false
+            val cd = src.contentDescription?.toString() ?: ""
+            val tx = src.text?.toString() ?: ""
+            val combined = "$cd $tx"
+            if (pieceNames.containsMatchIn(combined)) return true
+            if (squarePattern.containsMatchIn(combined)) return true
+        } catch (_: Throwable) {
+        }
+        return false
+    }
+
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
         if (!active) {
@@ -80,6 +96,10 @@ class ChessAccessibilityService : AccessibilityService() {
         }
 
         EngineCoordinator.noteChessEvent()
+
+        if (looksLikePieceEvent(event)) {
+            EngineCoordinator.onPieceMoveEvent()
+        }
 
         val type = event.eventType
         if (type != AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED &&
@@ -160,7 +180,10 @@ class ChessAccessibilityService : AccessibilityService() {
             return
         }
         if (now - pendingSince < 150L) return
-        if (sig == lastSignature) return
+        if (sig == lastSignature) {
+            EngineCoordinator.tryRestoreArrow(sig)
+            return
+        }
         lastSignature = sig
         EngineCoordinator.onBoardState(state, this, force = false)
     }
