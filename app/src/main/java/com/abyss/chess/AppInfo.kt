@@ -1,7 +1,7 @@
 package com.abyss.chess
 
 object AppInfo {
-    const val VERSION_NAME: String = "V245"
+    const val VERSION_NAME: String = "V247"
 
     val instructionsText: String = """
 ABYSS CHESS — SETUP
@@ -17,6 +17,7 @@ ABYSS CHESS — SETUP
 """.trimIndent()
 
     val whatsNew: List<String> = listOf(
+        "Promotion piece shown in panel — status line now reads Play e7 → e8=Q (or =R/=B/=N)",
         "Arrow delay fixed — clear fires on first signature sighting, not after the stability gate",
         "Strength config cached — no more 5-option + isready re-send on every move",
         "Redundant MultiPV/isready skipped in getCandidates when config unchanged",
