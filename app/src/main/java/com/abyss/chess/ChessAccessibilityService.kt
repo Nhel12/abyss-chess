@@ -110,10 +110,9 @@ class ChessAccessibilityService : AccessibilityService() {
         if (sig != pendingSignature) {
             pendingSignature = sig
             pendingSince = now
-            EngineCoordinator.onBoardSignatureSeen(sig)
             return
         }
-        if (now - pendingSince < 200L) return
+        if (now - pendingSince < 250L) return
         if (sig == lastSignature) {
             if (!EngineCoordinator.restoreArrowIfUnchanged(sig)) {
                 if (!EngineCoordinator.isBusy()) {
@@ -123,6 +122,7 @@ class ChessAccessibilityService : AccessibilityService() {
             return
         }
         lastSignature = sig
+        EngineCoordinator.onBoardSignatureSeen(sig)
         EngineCoordinator.onBoardState(state, this, force = false)
     }
 
