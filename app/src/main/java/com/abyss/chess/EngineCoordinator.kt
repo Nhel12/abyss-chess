@@ -44,19 +44,17 @@ object EngineCoordinator {
     @Volatile private var lastState: BoardState? = null
     @Volatile private var appCtx: Context? = null
     @Volatile private var arrowCleared = true
-    @Volatile private var arrowInvalidated = false
-    @Volatile private var arrowSignature: String? = null
     @Volatile private var latestSeenSignature: String? = null
     @Volatile private var analysisGeneration: Long = 0L
     @Volatile private var failedSignature: String? = null
-    @Volatile private var pendingClearSig: String? = null
 
     private val fenMoveCache = HashMap<String, String>()
 
     @Volatile var boardLastSeenMs: Long = 0L
         private set
 
-    private val clearRunnable = Runnable { runPendingClear() }
+    @Volatile var boardLastValidMs: Long = 0L
+        private set
 
     private val START_PLACEMENT: Map<String, Char> = buildStartPlacement()
 
@@ -102,31 +100,32 @@ object EngineCoordinator {
 
     fun noteBoardSeen() {
         noteChessEvent()
+        boardLastValidMs = System.currentTimeMillis()
     }
 
     fun applyEloScaling() {
         val e = targetElo
         depth = when {
-            e >= 3200 -> 22
-            e >= 2800 -> 20
-            e >= 2400 -> 18
-            e >= 2000 -> 16
-            e >= 1600 -> 14
-            e >= 1200 -> 12
-            e >= 800 -> 10
-            e >= 400 -> 8
-            else -> 6
+            e >= 3200 -> 16
+            e >= 2800 -> 15
+            e >= 2400 -> 14
+            e >= 2000 -> 12
+            e >= 1600 -> 10
+            e >= 1200 -> 8
+            e >= 800 -> 6
+            e >= 400 -> 4
+            else -> 2
         }
         thinkMs = when {
-            e >= 3200 -> 1600
-            e >= 2800 -> 1400
-            e >= 2400 -> 1200
-            e >= 2000 -> 1000
-            e >= 1600 -> 800
-            e >= 1200 -> 600
-            e >= 800 -> 450
-            e >= 400 -> 300
-            else -> 200
+            e >= 3200 -> 800
+            e >= 2800 -> 700
+            e >= 2400 -> 600
+            e >= 2000 -> 500
+            e >= 1600 -> 400
+            e >= 1200 -> 300
+            e >= 800 -> 250
+            e >= 400 -> 200
+            else -> 150
         }
     }
 
@@ -140,11 +139,7 @@ object EngineCoordinator {
         if (arrowCleared && lastMove == null) return
         ArrowOverlayRenderer.clear()
         arrowCleared = true
-        arrowInvalidated = false
-        arrowSignature = null
         latestSeenSignature = null
-        pendingClearSig = null
-        main.removeCallbacks(clearRunnable)
         lastMove = null
         lastFen = null
         failedSignature = null
@@ -152,15 +147,8 @@ object EngineCoordinator {
     }
 
     fun onBoardInvalid() {
-        if (arrowCleared && arrowInvalidated) return
-        ArrowOverlayRenderer.clear()
-        arrowCleared = true
-        arrowInvalidated = true
-        arrowSignature = null
-        latestSeenSignature = null
-        pendingClearSig = null
-        main.removeCallbacks(clearRunnable)
-        analysisGeneration++
+        // Do not clear the arrow here. A diag frame is usually a mid-animation
+        // snapshot. If it becomes persistent, the valid-board watchdog clears it.
         statusText = "Sync..."
     }
 
@@ -234,15 +222,12 @@ object EngineCoordinator {
         lastState = null
         failedSignature = null
         fenMoveCache.clear()
-        pendingClearSig = null
-        main.removeCallbacks(clearRunnable)
         ArrowOverlayRenderer.clear()
         arrowCleared = true
-        arrowInvalidated = false
-        arrowSignature = null
         latestSeenSignature = null
         analysisGeneration++
         boardLastSeenMs = 0L
+        boardLastValidMs = 0L
         colorLocked = false
         statusText = "Stopped"
     }
@@ -257,12 +242,8 @@ object EngineCoordinator {
         queuedContext = null
         failedSignature = null
         fenMoveCache.clear()
-        pendingClearSig = null
-        main.removeCallbacks(clearRunnable)
         ArrowOverlayRenderer.clear()
         arrowCleared = true
-        arrowInvalidated = false
-        arrowSignature = null
         latestSeenSignature = null
         analysisGeneration++
         colorLocked = false
@@ -310,64 +291,18 @@ object EngineCoordinator {
     fun isLearned(): Boolean = true
     fun isBusy(): Boolean = busy.get()
 
+    /**
+     * Track the newest signature. No arrow clear here — the arrow clears once in
+     * onBoardState after the service's stability gate accepts the new placement.
+     * That single clear is what removes the flicker: transient animation frames
+     * never fire a clear because they never pass the gate.
+     */
     fun onBoardSignatureSeen(signature: String) {
         if (signature.startsWith("diag|")) {
             onBoardInvalid()
             return
         }
         latestSeenSignature = signature
-        if (signature == lastProcessedSignature) {
-            pendingClearSig = null
-            main.removeCallbacks(clearRunnable)
-            if (arrowInvalidated) {
-                restoreArrowIfUnchanged(signature)
-            }
-            return
-        }
-        if (arrowCleared) {
-            pendingClearSig = null
-            return
-        }
-        if (pendingClearSig == signature) return
-        pendingClearSig = signature
-        main.removeCallbacks(clearRunnable)
-        main.postDelayed(clearRunnable, 120L)
-    }
-
-    private fun runPendingClear() {
-        val p = pendingClearSig ?: return
-        pendingClearSig = null
-        if (p == lastProcessedSignature) return
-        if (latestSeenSignature != p) return
-        if (arrowCleared) return
-        ArrowOverlayRenderer.clear()
-        arrowCleared = true
-        arrowInvalidated = true
-        arrowSignature = null
-        statusText = "Sync..."
-    }
-
-    fun restoreArrowIfUnchanged(signature: String): Boolean {
-        if (!arrowInvalidated) return true
-        if (signature != lastProcessedSignature) return false
-        val st = lastState ?: return false
-        if (st.signature != signature) return false
-        val mv = lastMove
-        if (mv == null || mv.length < 4) return false
-        val ctx = appCtx ?: return false
-        val fromSq = mv.substring(0, 2)
-        val toSq = mv.substring(2, 4)
-        val fromRect = st.squareRects[fromSq] ?: return false
-        val toRect = st.squareRects[toSq] ?: return false
-        arrowInvalidated = false
-        if (!arrowCleared) return true
-        val fromPt = PointF(fromRect.exactCenterX(), fromRect.exactCenterY())
-        val toPt = PointF(toRect.exactCenterX(), toRect.exactCenterY())
-        ArrowOverlayRenderer.setArrow(ctx, fromPt, toPt, fromRect.width().toFloat())
-        arrowCleared = false
-        arrowSignature = signature
-        statusText = "Play $fromSq → $toSq${promoLabel(mv)}"
-        return true
     }
 
     fun onBoardState(state: BoardState, context: Context, force: Boolean = false) {
@@ -396,28 +331,20 @@ object EngineCoordinator {
         }
         if (failedSignature != null) failedSignature = null
 
-        var doForce = force
-
-        if (sig == lastProcessedSignature) {
-            if (arrowInvalidated) {
-                if (restoreArrowIfUnchanged(sig)) return
-                doForce = true
-            } else {
-                return
-            }
-        } else {
-            pendingClearSig = null
-            main.removeCallbacks(clearRunnable)
-            if (!arrowCleared) {
-                ArrowOverlayRenderer.clear()
-                arrowCleared = true
-                arrowSignature = null
-                statusText = "Sync..."
-            }
-            arrowInvalidated = true
-            lastMove = null
-            lastFen = null
+        if (sig == lastProcessedSignature && !force) {
+            // No board change. Arrow for this position is already shown (or was
+            // legitimately cleared on opponent's turn). Nothing to do.
+            return
         }
+
+        // New position — single clear, no timer, no restore blink.
+        if (!arrowCleared) {
+            ArrowOverlayRenderer.clear()
+            arrowCleared = true
+            statusText = "Sync..."
+        }
+        lastMove = null
+        lastFen = null
 
         if (isStartPosition(state.placement)) {
             colorLocked = false
@@ -433,7 +360,7 @@ object EngineCoordinator {
         var gen = 0L
         var sideWhite: Boolean = state.sideToMove
         synchronized(lock) {
-            if (!doForce && sig == lastProcessedSignature) return
+            if (sig == lastProcessedSignature && !force) return
             val ti = inferTurn(state)
             val tr = resolveTurn(state, ti)
             sideWhite = tr.sideWhite
@@ -472,8 +399,6 @@ object EngineCoordinator {
                         ArrowOverlayRenderer.clear()
                         arrowCleared = true
                     }
-                    arrowInvalidated = false
-                    arrowSignature = null
                     lastMove = null
                     return@launch
                 }
@@ -505,8 +430,6 @@ object EngineCoordinator {
                             statusText = "Engine timeout | $base2"
                             ArrowOverlayRenderer.clear()
                             arrowCleared = true
-                            arrowInvalidated = true
-                            arrowSignature = null
                             lastMove = null
                             lastFen = null
                             return@launch
@@ -534,8 +457,6 @@ object EngineCoordinator {
                 if (seen != null && seen != state.signature) {
                     ArrowOverlayRenderer.clear()
                     arrowCleared = true
-                    arrowInvalidated = true
-                    arrowSignature = null
                     statusText = "Sync..."
                     return@launch
                 }
@@ -547,13 +468,10 @@ object EngineCoordinator {
                 ArrowOverlayRenderer.ensureReady(app)
                 ArrowOverlayRenderer.setArrow(app, fromPt, toPt, sqSize)
                 arrowCleared = false
-                arrowInvalidated = false
-                arrowSignature = state.signature
                 statusText = "Play $fromSq → $toSq${promoLabel(move)} | $base2"
             } catch (t: Throwable) {
                 failedSignature = sig
                 statusText = "Err: ${t.message}"
-                arrowInvalidated = true
                 lastMove = null
                 lastFen = null
             } finally {
