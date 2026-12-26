@@ -9,6 +9,7 @@ import com.github.bhlangonijr.chesslib.Board
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.atomic.AtomicBoolean
 
 object EngineCoordinator {
@@ -49,6 +50,9 @@ object EngineCoordinator {
     @Volatile private var latestSeenSignature: String? = null
     @Volatile private var analysisGeneration: Long = 0L
     @Volatile private var failedSignature: String? = null
+
+    // Same FEN always resolves to the same move — kills arrow wavering.
+    private val fenMoveCache = HashMap<String, String>()
 
     @Volatile var boardLastSeenMs: Long = 0L
         private set
@@ -181,6 +185,7 @@ object EngineCoordinator {
         queuedContext = null
         lastState = null
         failedSignature = null
+        fenMoveCache.clear()
         ArrowOverlayRenderer.clear()
         arrowCleared = true
         arrowInvalidated = false
@@ -201,6 +206,7 @@ object EngineCoordinator {
         queuedState = null
         queuedContext = null
         failedSignature = null
+        fenMoveCache.clear()
         ArrowOverlayRenderer.clear()
         arrowCleared = true
         arrowInvalidated = false
@@ -213,12 +219,14 @@ object EngineCoordinator {
 
     fun onSettingsChanged() {
         failedSignature = null
+        fenMoveCache.clear()
     }
 
     fun toggleColor() {
         userIsWhite = !userIsWhite
         autoColor = false
         colorLocked = true
+        fenMoveCache.clear()
         statusText = "Color manual: ${if (userIsWhite) "W" else "B"}"
     }
 
@@ -399,32 +407,42 @@ object EngineCoordinator {
                 var move = lastMove
 
                 if (fen != lastFen || move == null) {
-                    statusText = "Thinking... | $base2"
-                    val computed = EloManager.pickMove(
-                        engine,
-                        fen,
-                        targetElo,
-                        depth,
-                        thinkMs,
-                        certain = true
-                    )
+                    val cached = fenMoveCache[fen]
+                    if (cached != null && isLegalUci(fen, cached)) {
+                        lastFen = fen
+                        lastMove = cached
+                        move = cached
+                    } else {
+                        statusText = "Thinking... | $base2"
+                        val computed = withTimeoutOrNull(9000L) {
+                            EloManager.pickMove(
+                                engine,
+                                fen,
+                                targetElo,
+                                depth,
+                                thinkMs,
+                                certain = true
+                            )
+                        }
 
-                    if (gen != analysisGeneration) return@launch
-                    if (!isLegalUci(fen, computed)) {
-                        failedSignature = sig
-                        statusText = "Engine timeout | $base2"
-                        ArrowOverlayRenderer.clear()
-                        arrowCleared = true
-                        arrowInvalidated = true
-                        arrowSignature = null
-                        lastMove = null
-                        lastFen = null
-                        return@launch
+                        if (gen != analysisGeneration) return@launch
+                        if (computed == null || !isLegalUci(fen, computed)) {
+                            failedSignature = sig
+                            statusText = "Engine timeout | $base2"
+                            ArrowOverlayRenderer.clear()
+                            arrowCleared = true
+                            arrowInvalidated = true
+                            arrowSignature = null
+                            lastMove = null
+                            lastFen = null
+                            return@launch
+                        }
+
+                        fenMoveCache[fen] = computed
+                        lastFen = fen
+                        lastMove = computed
+                        move = computed
                     }
-
-                    lastFen = fen
-                    lastMove = computed
-                    move = computed
                 }
 
                 val fromSq = move.substring(0, 2)
@@ -483,14 +501,16 @@ object EngineCoordinator {
     }
 
     private fun resolveTurn(state: BoardState, ti: TurnInfer): TurnRes {
-        if (state.turnKnown) return TurnRes(state.sideToMove, true)
-        if (isStartPosition(state.placement)) return TurnRes(true, true)
-
         val accSide = acceptedSideToMove
 
+        // Locked while placement is unchanged — a flickering turn label can
+        // no longer flip the FEN or re-roll the arrow.
         if (ti.samePlacement && accSide != null) {
             return TurnRes(accSide, true)
         }
+
+        if (isStartPosition(state.placement)) return TurnRes(true, true)
+        if (state.turnKnown) return TurnRes(state.sideToMove, true)
 
         if (ti.changed && ti.confident) {
             return TurnRes(ti.sideWhite, true)
