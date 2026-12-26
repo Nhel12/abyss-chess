@@ -157,9 +157,9 @@ data class BoardState(
             val turnKnown = sideToMove != null
             val stm = sideToMove ?: playerIsWhite
             val fen = buildFen(pieces, stm, null)
-            val stmTag = if (turnKnown) (if (stm) "w" else "b") else "?"
-            val sig = stmTag + "|" +
-                pieces.entries.sortedBy { it.key }.joinToString(",") { "${it.key}${it.value}" }
+            // Signature is placement only — turn label flicker no longer changes it.
+            val sig = pieces.entries.sortedBy { it.key }
+                .joinToString(",") { "${it.key}${it.value}" }
             return BoardState(pieces, stm, turnKnown, playerIsWhite, orientationKnown, rects, fen, sig)
         }
 
