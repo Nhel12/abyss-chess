@@ -38,7 +38,9 @@ class ControlOverlayService : Service() {
     private var eloSlider: SeekBar? = null
     private var eloInput: EditText? = null
     private var depthLabel: TextView? = null
+    private var depthSlider: SeekBar? = null
     private var thinkLabel: TextView? = null
+    private var thinkSlider: SeekBar? = null
     private var statusText: TextView? = null
     private var startBtn: Button? = null
     private var arrowBtn: Button? = null
@@ -252,9 +254,9 @@ class ControlOverlayService : Service() {
                         eloInput?.setText(elo.toString())
                     }
                 }
-                override fun onStartTrackingTouch(sb: SeekBar?) {}
                 override fun onStopTrackingTouch(sb: SeekBar?) {
-                    EngineCoordinator.onSettingsChanged()
+                    EngineCoordinator.onEloChanged()
+                    syncScaledControls()
                 }
             })
         }
@@ -278,7 +280,7 @@ class ControlOverlayService : Service() {
             layoutParams = LinearLayout.LayoutParams(dp(40), LinearLayout.LayoutParams.WRAP_CONTENT)
         }
 
-        val depthSlider = SeekBar(this).apply {
+        depthSlider = SeekBar(this).apply {
             max = 20
             progress = (EngineCoordinator.depth - 2).coerceIn(0, 20)
             layoutParams = LinearLayout.LayoutParams(0, dp(26), 1f)
@@ -310,7 +312,7 @@ class ControlOverlayService : Service() {
             layoutParams = LinearLayout.LayoutParams(dp(72), LinearLayout.LayoutParams.WRAP_CONTENT)
         }
 
-        val thinkSlider = SeekBar(this).apply {
+        thinkSlider = SeekBar(this).apply {
             max = 24
             progress = ((EngineCoordinator.thinkMs - 100) / 100).coerceIn(0, 24)
             layoutParams = LinearLayout.LayoutParams(0, dp(26), 1f)
@@ -396,6 +398,13 @@ class ControlOverlayService : Service() {
         scroll.addView(panel)
         outer.addView(scroll)
         return outer
+    }
+
+    private fun syncScaledControls() {
+        depthLabel?.text = "D ${EngineCoordinator.depth}"
+        thinkLabel?.text = "T ${EngineCoordinator.thinkMs}ms"
+        depthSlider?.progress = (EngineCoordinator.depth - 2).coerceIn(0, 20)
+        thinkSlider?.progress = ((EngineCoordinator.thinkMs - 100) / 100).coerceIn(0, 24)
     }
 
     private fun toggleLogWindow() {
@@ -553,7 +562,8 @@ class ControlOverlayService : Service() {
         eloLabel?.text = "Elo $clamped"
         eloSlider?.progress = (clamped - 100).coerceIn(0, 3100)
         eloInput?.setText(clamped.toString())
-        EngineCoordinator.onSettingsChanged()
+        EngineCoordinator.onEloChanged()
+        syncScaledControls()
     }
 
     private fun buildInfoSection(): LinearLayout {
