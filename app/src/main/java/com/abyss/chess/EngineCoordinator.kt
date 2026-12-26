@@ -88,6 +88,11 @@ object EngineCoordinator {
         }
     }
 
+    private fun setStatus(s: String) {
+        statusText = s
+        ChessEngine.log("ST: $s")
+    }
+
     private data class TurnInfer(
         val sideWhite: Boolean,
         val changed: Boolean,
@@ -140,6 +145,7 @@ object EngineCoordinator {
 
     fun onBoardStale() {
         if (arrowCleared && lastMove == null) return
+        ChessEngine.log("C.clearStale")
         ArrowOverlayRenderer.clear()
         arrowCleared = true
         arrowInvalidated = false
@@ -147,7 +153,7 @@ object EngineCoordinator {
         lastMove = null
         lastFen = null
         failedSignature = null
-        statusText = "No board"
+        setStatus("No board")
     }
 
     fun onBoardInvalid() {
@@ -156,28 +162,19 @@ object EngineCoordinator {
         val sinceValid = now - boardLastValidMs
         if (boardLastValidMs > 0L && sinceValid < 2000L) return
         if (statusText.contains("Capture active") || statusText.startsWith("Play ") || statusText.startsWith("Thinking")) {
-            statusText = "Sync..."
+            setStatus("Sync...")
         }
     }
 
-    /**
-     * Fired from the accessibility service the moment an event whose source
-     * looks piece-related (piece name or square notation) arrives. This is the
-     * fastest possible signal that the player touched a piece — we clear the
-     * arrow before the tree walk even starts.
-     */
     fun onPieceMoveEvent() {
         if (arrowCleared) return
+        ChessEngine.log("C.clearEvt")
         ArrowOverlayRenderer.clear()
         arrowCleared = true
         arrowInvalidated = true
-        statusText = "Sync..."
+        setStatus("Sync...")
     }
 
-    /**
-     * Restore the arrow from lastState/lastMove when the board is confirmed
-     * unchanged (speculative clear on an event that didn't result in a move).
-     */
     fun tryRestoreArrow(signature: String): Boolean {
         if (!arrowInvalidated) return false
         if (signature != lastProcessedSignature) return false
@@ -192,11 +189,12 @@ object EngineCoordinator {
         val toRect = st.squareRects[toSq] ?: return false
         val fromPt = PointF(fromRect.exactCenterX(), fromRect.exactCenterY())
         val toPt = PointF(toRect.exactCenterX(), toRect.exactCenterY())
+        ChessEngine.log("C.restore $fromSq→$toSq")
         ArrowOverlayRenderer.ensureReady(ctx)
         ArrowOverlayRenderer.setArrow(ctx, fromPt, toPt, fromRect.width().toFloat())
         arrowCleared = false
         arrowInvalidated = false
-        statusText = "Play $fromSq → $toSq${promoLabel(mv)}"
+        setStatus("Play $fromSq → $toSq${promoLabel(mv)}")
         return true
     }
 
@@ -212,22 +210,22 @@ object EngineCoordinator {
             val inst = ChessAccessibilityService.instance
             if (inst != null) {
                 inst.setActive(true)
-                statusText = if (ChessAccessibilityService.isEnabled(app)) {
+                setStatus(if (ChessAccessibilityService.isEnabled(app)) {
                     "Accessibility ready"
                 } else {
                     "Enable Accessibility"
-                }
+                })
             } else if (ChessAccessibilityService.isEnabled(app)) {
-                statusText = "Accessibility enabled — waiting for service"
+                setStatus("Accessibility enabled — waiting for service")
             } else {
-                statusText = "Enable Accessibility"
+                setStatus("Enable Accessibility")
             }
             return true
         }
 
         if (!engineStarting.compareAndSet(false, true)) return false
         paused = false
-        statusText = "Starting engine..."
+        setStatus("Starting engine...")
 
         CoroutineScope(Dispatchers.IO).launch {
             var started = false
@@ -237,14 +235,14 @@ object EngineCoordinator {
                 started = true
                 val inst = ChessAccessibilityService.instance
                 if (inst != null) inst.setActive(true)
-                statusText = when {
+                setStatus(when {
                     !ChessAccessibilityService.isEnabled(app) -> "Enable Accessibility"
                     inst == null -> "Accessibility enabled — waiting for service"
                     else -> "Accessibility ready"
-                }
+                })
             } catch (t: Throwable) {
                 engineReady.set(false)
-                statusText = "Engine failed: ${t.message}"
+                setStatus("Engine failed: ${t.message}")
             } finally {
                 engineStarting.set(false)
             }
@@ -283,6 +281,7 @@ object EngineCoordinator {
         lastState = null
         failedSignature = null
         fenMoveCache.clear()
+        ChessEngine.log("C.clearStop")
         ArrowOverlayRenderer.clear()
         arrowCleared = true
         arrowInvalidated = false
@@ -292,7 +291,7 @@ object EngineCoordinator {
         boardLastValidMs = 0L
         lastDiagMs = 0L
         colorLocked = false
-        statusText = "Stopped"
+        setStatus("Stopped")
     }
 
     fun resetLearning() {
@@ -305,13 +304,14 @@ object EngineCoordinator {
         queuedContext = null
         failedSignature = null
         fenMoveCache.clear()
+        ChessEngine.log("C.clearReset")
         ArrowOverlayRenderer.clear()
         arrowCleared = true
         arrowInvalidated = false
         latestSeenSignature = null
         analysisGeneration++
         colorLocked = false
-        statusText = "Reset"
+        setStatus("Reset")
     }
 
     fun onSettingsChanged() {
@@ -324,7 +324,7 @@ object EngineCoordinator {
         autoColor = false
         colorLocked = true
         fenMoveCache.clear()
-        statusText = "Color manual: ${if (userIsWhite) "W" else "B"}"
+        setStatus("Color manual: ${if (userIsWhite) "W" else "B"}")
     }
 
     fun toggleArrow(context: Context) {
@@ -333,22 +333,22 @@ object EngineCoordinator {
             !ArrowOverlayRenderer.enabled
         )
         ArrowOverlayRenderer.ensureReady(context.applicationContext)
-        statusText = "Arrow: ${if (ArrowOverlayRenderer.enabled) "ON" else "OFF"}"
+        setStatus("Arrow: ${if (ArrowOverlayRenderer.enabled) "ON" else "OFF"}")
     }
 
     fun toggleAntiBlunder() {
         EloManager.antiBlunder = !EloManager.antiBlunder
-        statusText = "AntiBlunder: ${if (EloManager.antiBlunder) "ON" else "OFF"}"
+        setStatus("AntiBlunder: ${if (EloManager.antiBlunder) "ON" else "OFF"}")
     }
 
     fun toggleAntiMiss() {
         EloManager.antiMiss = !EloManager.antiMiss
-        statusText = "AntiMiss: ${if (EloManager.antiMiss) "ON" else "OFF"}"
+        setStatus("AntiMiss: ${if (EloManager.antiMiss) "ON" else "OFF"}")
     }
 
     fun toggleHumanizer() {
         EloManager.humanizer = !EloManager.humanizer
-        statusText = "Humanizer: ${if (EloManager.humanizer) "ON" else "OFF"}"
+        setStatus("Humanizer: ${if (EloManager.humanizer) "ON" else "OFF"}")
     }
 
     fun isStarted(): Boolean = engineReady.get()
@@ -362,10 +362,11 @@ object EngineCoordinator {
         }
         latestSeenSignature = signature
         if (signature != lastProcessedSignature && !arrowCleared) {
+            ChessEngine.log("C.clearSig")
             ArrowOverlayRenderer.clear()
             arrowCleared = true
             arrowInvalidated = true
-            statusText = "Sync..."
+            setStatus("Sync...")
         }
     }
 
@@ -390,7 +391,7 @@ object EngineCoordinator {
 
         if (sig == failedSignature) {
             val myTurnLbl = if (userIsWhite == state.sideToMove) "YOU" else "OPP"
-            statusText = "Engine timeout | color=${if (userIsWhite) "W" else "B"} | turn=$myTurnLbl | pieces=${state.placement.size}"
+            setStatus("Engine timeout | color=${if (userIsWhite) "W" else "B"} | turn=$myTurnLbl | pieces=${state.placement.size}")
             return
         }
         if (failedSignature != null) failedSignature = null
@@ -398,9 +399,10 @@ object EngineCoordinator {
         if (sig == lastProcessedSignature && !force) return
 
         if (!arrowCleared) {
+            ChessEngine.log("C.clearState")
             ArrowOverlayRenderer.clear()
             arrowCleared = true
-            statusText = "Sync..."
+            setStatus("Sync...")
         }
         lastMove = null
         lastFen = null
@@ -453,8 +455,9 @@ object EngineCoordinator {
 
                 if (!myTurn) {
                     if (gen != analysisGeneration) return@launch
-                    statusText = "Opponent's turn | $base2"
+                    setStatus("Opponent's turn | $base2")
                     if (!arrowCleared) {
+                        ChessEngine.log("C.clearOpp")
                         ArrowOverlayRenderer.clear()
                         arrowCleared = true
                     }
@@ -474,7 +477,7 @@ object EngineCoordinator {
                         lastMove = cached
                         move = cached
                     } else {
-                        statusText = "Thinking... | $base2"
+                        setStatus("Thinking... | $base2")
                         val computed = EloManager.pickMove(
                             engine,
                             fen,
@@ -487,7 +490,8 @@ object EngineCoordinator {
                         if (gen != analysisGeneration) return@launch
                         if (!isLegalUci(fen, computed)) {
                             failedSignature = sig
-                            statusText = "Engine timeout | $base2"
+                            setStatus("Engine timeout | $base2")
+                            ChessEngine.log("C.clearTimeout")
                             ArrowOverlayRenderer.clear()
                             arrowCleared = true
                             arrowInvalidated = true
@@ -509,17 +513,18 @@ object EngineCoordinator {
                 val toRect = state.squareRects[toSq]
 
                 if (fromRect == null || toRect == null) {
-                    statusText = "No rect $fromSq/$toSq | $base2"
+                    setStatus("No rect $fromSq/$toSq | $base2")
                     return@launch
                 }
 
                 if (gen != analysisGeneration) return@launch
                 val seen = latestSeenSignature
                 if (seen != null && seen != state.signature) {
+                    ChessEngine.log("C.clearSeen")
                     ArrowOverlayRenderer.clear()
                     arrowCleared = true
                     arrowInvalidated = true
-                    statusText = "Sync..."
+                    setStatus("Sync...")
                     return@launch
                 }
 
@@ -528,13 +533,14 @@ object EngineCoordinator {
                 val sqSize = fromRect.width().toFloat()
 
                 ArrowOverlayRenderer.ensureReady(app)
+                ChessEngine.log("C.draw $fromSq→$toSq")
                 ArrowOverlayRenderer.setArrow(app, fromPt, toPt, sqSize)
                 arrowCleared = false
                 arrowInvalidated = false
-                statusText = "Play $fromSq → $toSq${promoLabel(move)} | $base2"
+                setStatus("Play $fromSq → $toSq${promoLabel(move)} | $base2")
             } catch (t: Throwable) {
                 failedSignature = sig
-                statusText = "Err: ${t.message}"
+                setStatus("Err: ${t.message}")
                 arrowInvalidated = true
                 lastMove = null
                 lastFen = null
