@@ -1,7 +1,7 @@
 package com.abyss.chess
 
 object AppInfo {
-    const val VERSION_NAME: String = "V236"
+    const val VERSION_NAME: String = "V240"
 
     val instructionsText: String = """
 ABYSS CHESS — SETUP
@@ -17,8 +17,11 @@ ABYSS CHESS — SETUP
 """.trimIndent()
 
     val whatsNew: List<String> = listOf(
+        "Arrow no longer replays the old move on the new board — lastMove/lastFen cleared on new signature",
+        "Stockfish bestmove is now authoritative — fixes wrong/indecisive arrow when MultiPV cutoffs are unsorted",
+        "Stable-gate raised to 250ms — animation flicker no longer clears/redraws the arrow",
         "Thinking... loop fixed — generation no longer increments while busy; running search is not killed",
-        "Candidate scores no longer mix depths — cleared per depth and overwritten, fixes wavering/wrong arrow",
+        "Candidate scores no longer mix depths — cleared per depth and overwritten",
         "Mate scores parsed and converted to cp so antiMiss sees forced mates",
         "Accessibility service no longer spams force re-analysis while engine is busy",
         "Engine Log popup added — Logs button opens overlay with Copy, Clear, Close",
