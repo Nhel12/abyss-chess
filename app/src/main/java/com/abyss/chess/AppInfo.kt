@@ -1,7 +1,7 @@
 package com.abyss.chess
 
 object AppInfo {
-    const val VERSION_NAME: String = "V258"
+    const val VERSION_NAME: String = "V261"
 
     val instructionsText: String = """
 ABYSS CHESS — SETUP
@@ -17,12 +17,14 @@ ABYSS CHESS — SETUP
 """.trimIndent()
 
     val whatsNew: List<String> = listOf(
+        "Accessibility auto-activates on first event if engine is running — fixes 'waiting for board'",
+        "Engine log now records AX connect, active/inactive, package mismatches and diag frames",
+        "Status no longer sticks on stale 'Capture active — waiting for board'",
         "Arrow flicker fixed — signature is placement only; turn label no longer churns the sig",
         "Arrow clears once on accepted new placement — no debounce timer, no restore blink",
         "2500 Elo now depth 14 / think 600 — new arrow arrives ~700ms after opponent's move",
         "Elo scaling recalibrated across the full 100-3200 range for faster arrow turnaround",
         "Diag frames no longer kill a running search or clear the arrow mid-animation",
-        "Stable-board watchdog — arrow clears after 3s of no valid board",
         "Build fix — restored onStartTrackingTouch on Elo slider listener",
         "Elo hard-capped at 3200 — anything above clamps down to 3200",
         "Promotion piece shown in panel — Play e7 → e8=Q (or =R/=B/=N)",
