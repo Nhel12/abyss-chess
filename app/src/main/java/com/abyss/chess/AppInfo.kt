@@ -1,7 +1,7 @@
 package com.abyss.chess
 
 object AppInfo {
-    const val VERSION_NAME: String = "V261"
+    const val VERSION_NAME: String = "V265"
 
     val instructionsText: String = """
 ABYSS CHESS — SETUP
@@ -17,20 +17,22 @@ ABYSS CHESS — SETUP
 """.trimIndent()
 
     val whatsNew: List<String> = listOf(
-        "Accessibility auto-activates on first event if engine is running — fixes 'waiting for board'",
-        "Engine log now records AX connect, active/inactive, package mismatches and diag frames",
+        "Arrow flicker fixed — diag frames no longer flip status; arrow held through animation",
+        "Tree walk budget 300ms→800ms, 600→1200 nodes, depth 20→28 — mid-animation diag now rare",
+        "Diag frames hold last valid board up to 2s before dropping to Sync",
+        "Poll 100→80ms, stability gate 150→120ms — ~100ms off arrow arrival",
+        "Accessibility auto-activates on first event if engine is running",
+        "Engine log records AX connect/active, package mismatches, diag frames",
         "Status no longer sticks on stale 'Capture active — waiting for board'",
-        "Arrow flicker fixed — signature is placement only; turn label no longer churns the sig",
         "Arrow clears once on accepted new placement — no debounce timer, no restore blink",
         "2500 Elo now depth 14 / think 600 — new arrow arrives ~700ms after opponent's move",
-        "Elo scaling recalibrated across the full 100-3200 range for faster arrow turnaround",
-        "Diag frames no longer kill a running search or clear the arrow mid-animation",
+        "Elo scaling recalibrated across the full 100-3200 range",
         "Build fix — restored onStartTrackingTouch on Elo slider listener",
         "Elo hard-capped at 3200 — anything above clamps down to 3200",
         "Promotion piece shown in panel — Play e7 → e8=Q (or =R/=B/=N)",
         "Strength config cached — no re-send every move",
         "FEN includes castling rights (KQkq) and en passant square",
-        "Stockfish bestmove is authoritative — no wavering when MultiPV cutoffs are unsorted",
+        "Stockfish bestmove is authoritative — no wavering",
         "Thinking... loop fixed — generation no longer increments while busy",
         "Candidate scores no longer mix depths — cleared per depth and overwritten",
         "Mate scores parsed and converted to cp so antiMiss sees forced mates",
