@@ -1,7 +1,7 @@
 package com.abyss.chess
 
 object AppInfo {
-    const val VERSION_NAME: String = "V253"
+    const val VERSION_NAME: String = "V257"
 
     val instructionsText: String = """
 ABYSS CHESS — SETUP
@@ -17,28 +17,18 @@ ABYSS CHESS — SETUP
 """.trimIndent()
 
     val whatsNew: List<String> = listOf(
+        "Arrow flicker fixed — signature is placement only; turn label no longer churns the sig",
+        "Arrow clears once on accepted new placement — no debounce timer, no restore blink",
+        "2500 Elo now depth 14 / think 600 — new arrow arrives ~700ms after opponent's move",
+        "Elo scaling recalibrated across the full 100-3200 range for faster arrow turnaround",
+        "Diag frames no longer kill a running search or clear the arrow mid-animation",
+        "Stable-board watchdog — arrow clears after 3s of no valid board",
         "Build fix — restored onStartTrackingTouch on Elo slider listener",
-        "Elo now drives depth and think automatically — 2500 sets depth 18 / think 1200",
         "Elo hard-capped at 3200 — anything above clamps down to 3200",
-        "Arrow flicker fixed — clear is debounced 120ms; ghost animation frames no longer blink it",
-        "Arrow clears within ~120ms of a real move, not on every transient frame",
-        "Certain mode no longer forces depth 18 / think 800 — scales with Elo for a true 2500 feel",
-        "Promotion piece shown in panel — status line reads Play e7 → e8=Q (or =R/=B/=N)",
+        "Promotion piece shown in panel — Play e7 → e8=Q (or =R/=B/=N)",
         "Strength config cached — no re-send every move",
         "FEN includes castling rights (KQkq) and en passant square",
         "Stockfish bestmove is authoritative — no wavering when MultiPV cutoffs are unsorted",
-        "Arrow no longer replays the old move on the new board",
         "Thinking... loop fixed — generation no longer increments while busy",
         "Candidate scores no longer mix depths — cleared per depth and overwritten",
-        "Mate scores parsed and converted to cp so antiMiss sees forced mates",
-        "Engine Log popup added — Logs button opens overlay with Copy, Clear, Close",
-        "In-memory log ring buffer (300 lines) — no file permission needed",
-        "Manual Elo focus fixed — overlay releases focus after Set/Done",
-        "Duplicate arrow fixed — overlay renderer drops stale setArrow posts",
-        "First-move cold-start fix — pending board no longer dispatches before engine boot",
-        "Engine hang fixed — UCI reader is non-blocking with real timeouts and auto-restart",
-        "Overlay readiness fix — arr=yes instead of arr=no",
-        "Home screen fonts enlarged for readability",
-        "Build fix — Gradle heap 4g, JitPack for chesslib, useAndroidX, include(:app)"
-    )
-}
+        "Mate scores parsed and converted to cp so anti
