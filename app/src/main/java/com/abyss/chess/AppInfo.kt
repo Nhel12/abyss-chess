@@ -1,7 +1,7 @@
 package com.abyss.chess
 
 object AppInfo {
-    const val VERSION_NAME: String = "V227"
+    const val VERSION_NAME: String = "V229"
 
     val instructionsText: String = """
 ABYSS CHESS — SETUP
@@ -16,12 +16,13 @@ ABYSS CHESS — SETUP
 """.trimIndent()
 
     val whatsNew: List<String> = listOf(
+        "Arrow wavering fixed — side-to-move locked to placement; flickering turn label can't flip the FEN",
+        "Move cached per FEN — same position always shows the same arrow",
+        "Hard 9s watchdog — 'Thinking...' can no longer hang; drops to Engine timeout instead",
         "Manual Elo focus fixed — overlay releases focus after Set/Done, Chess.com stays active window",
-        "Duplicate arrow fixed — overlay renderer now drops stale setArrow posts with a generation token",
-        "Timeout loop fixed — failed position shows Engine timeout instead of retrying Thinking forever",
+        "Duplicate arrow fixed — overlay renderer drops stale setArrow posts with a generation token",
         "High-depth search deadline extended; bestmove fallback added to candidate parsing",
         "First-move cold-start fix — pending board no longer dispatches before engine boot completes",
-        "Diagnostic engine log added — writes UCI traffic to engine.log for hang tracing",
         "Engine hang fixed — UCI reader is non-blocking with real timeouts and auto-restart",
         "Overlay readiness fix — arrow overlay is added proactively, arr=yes instead of arr=no",
         "Home screen fonts enlarged for readability",
@@ -30,10 +31,8 @@ ABYSS CHESS — SETUP
         "Build fix — added android.useAndroidX=true to gradle.properties",
         "Build fix — restored include(\":app\") so assembleDebug resolves the app module",
         "Sync freeze fixed — arrow restores or re-analyzes when ghost/animation frames end",
-        "Arrow clears immediately on invalid/animation board states — no duplicate arrows",
         "Engine evaluates multiple plans (MultiPV 4) at deeper search for a decisive best move",
         "Status line shows real board source (Src:AX) instead of hardcoded Cap:OFF",
-        "Turn gate can no longer freeze — every position resolves to a side",
-        "Certain mode — same position always gives the same arrow; no wavering"
+        "Turn gate can no longer freeze — every position resolves to a side"
     )
 }
