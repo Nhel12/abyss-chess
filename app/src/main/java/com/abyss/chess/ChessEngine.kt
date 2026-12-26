@@ -20,15 +20,54 @@ class ChessEngine {
     @Volatile var lastError: String = ""
         private set
 
+    companion object {
+        private const val MAX_LOG = 300
+        private val logLock = Any()
+        private val logBuffer = ArrayDeque<String>(MAX_LOG + 1)
+
+        @Volatile var logFile: File? = null
+
+        fun log(msg: String) {
+            val ts = System.currentTimeMillis()
+            val line = "[$ts] $msg"
+            synchronized(logLock) {
+                if (logBuffer.size >= MAX_LOG) logBuffer.removeFirst()
+                logBuffer.addLast(line)
+            }
+            val f = logFile ?: return
+            try {
+                f.parentFile?.mkdirs()
+                f.appendText(line + "\n")
+            } catch (_: Throwable) {
+            }
+        }
+
+        fun recentLogs(maxLines: Int = MAX_LOG): String {
+            val n = maxLines.coerceIn(1, MAX_LOG)
+            synchronized(logLock) {
+                val take = minOf(n, logBuffer.size)
+                return logBuffer.toList()
+                    .takeLast(take)
+                    .joinToString("\n")
+            }
+        }
+
+        fun clearLogs() {
+            synchronized(logLock) { logBuffer.clear() }
+        }
+    }
+
     @Synchronized
     fun start(nativeLibraryDir: String) {
         if (process?.isAlive == true && running) return
         nativeDir = nativeLibraryDir
         stopInternal()
 
+        log("start() dir=$nativeLibraryDir")
         val bin = File(nativeLibraryDir, "libstockfish.so")
         if (!bin.exists() || !bin.canExecute()) {
             lastError = "libstockfish.so missing or not executable"
+            log("start() FAILED: $lastError exists=${bin.exists()} canExec=${bin.canExecute()}")
             throw IllegalStateException(lastError)
         }
 
@@ -45,6 +84,7 @@ class ChessEngine {
             try {
                 while (running) {
                     val line = r.readLine() ?: break
+                    log("<< $line")
                     if (!lines.offer(line)) {
                         lines.poll()
                         lines.offer(line)
@@ -61,19 +101,28 @@ class ChessEngine {
         }
 
         send("uci")
-        if (!waitFor("uciok", 3000)) lastError = "uciok timeout"
+        if (!waitFor("uciok", 3000)) {
+            lastError = "uciok timeout"
+            log("start() uciok TIMEOUT")
+        }
         send("isready")
-        if (!waitFor("readyok", 3000)) lastError = "readyok timeout"
+        if (!waitFor("readyok", 3000)) {
+            lastError = "readyok timeout"
+            log("start() readyok TIMEOUT")
+        }
+        log("start() done alive=${p.isAlive} running=$running")
     }
 
     private fun ensureRunning(): Boolean {
         if (process?.isAlive == true && running) return true
         val dir = nativeDir ?: return false
+        log("ensureRunning() restarting")
         return try {
             start(dir)
             true
         } catch (t: Throwable) {
             lastError = t.message ?: "restart failed"
+            log("ensureRunning() FAILED: $lastError")
             false
         }
     }
@@ -81,22 +130,31 @@ class ChessEngine {
     @Synchronized
     fun send(cmd: String) {
         try {
+            log(">> $cmd")
             writer?.write(cmd)
             writer?.write("\n")
             writer?.flush()
-        } catch (_: Throwable) {}
+        } catch (t: Throwable) {
+            log("send() FAILED cmd=$cmd err=${t.message}")
+        }
     }
 
     private fun waitFor(token: String, timeoutMs: Long): Boolean {
         val end = System.currentTimeMillis() + timeoutMs
         while (true) {
             val remaining = end - System.currentTimeMillis()
-            if (remaining <= 0) return false
+            if (remaining <= 0) {
+                log("waitFor($token) TIMEOUT after ${timeoutMs}ms")
+                return false
+            }
             val line = try {
                 lines.poll(remaining, TimeUnit.MILLISECONDS)
             } catch (_: InterruptedException) {
                 return false
-            } ?: return false
+            } ?: run {
+                log("waitFor($token) queue empty, timed out")
+                return false
+            }
             if (line.contains(token)) return true
         }
     }
@@ -115,6 +173,7 @@ class ChessEngine {
     }
 
     private fun killProcess() {
+        log("killProcess()")
         running = false
         runCatching { writer?.close() }
         runCatching { process?.destroyForcibly() }
@@ -144,6 +203,7 @@ class ChessEngine {
     @Synchronized
     fun configureStrength(elo: Int, skill: Int, multiPv: Int) {
         if (!ensureRunning()) return
+        log("configureStrength elo=$elo skill=$skill multiPv=$multiPv")
         setOption("MultiPV", multiPv.coerceIn(1, 8).toString())
 
         if (elo >= 1320) {
@@ -156,7 +216,10 @@ class ChessEngine {
         }
 
         send("isready")
-        if (!waitFor("readyok", 1500)) lastError = "readyok timeout in configureStrength"
+        if (!waitFor("readyok", 1500)) {
+            lastError = "readyok timeout in configureStrength"
+            log("configureStrength readyok TIMEOUT")
+        }
     }
 
     @Synchronized
@@ -174,6 +237,7 @@ class ChessEngine {
     @Synchronized
     fun getBestMove(fen: String, depth: Int, movetimeMs: Int): String {
         if (!ensureRunning()) return ""
+        log("getBestMove depth=$depth movetime=$movetimeMs fen=$fen")
         send("stop")
         drain(40)
         lines.clear()
@@ -196,6 +260,7 @@ class ChessEngine {
             if (line.startsWith("bestmove")) {
                 val parts = line.split(" ")
                 val mv = parts.getOrNull(1)?.trim()?.lowercase() ?: ""
+                log("getBestMove got bestmove=$mv")
                 if (mv.isNotEmpty() && mv != "(none)") return mv
                 return ""
             }
@@ -203,6 +268,7 @@ class ChessEngine {
 
         send("stop")
         lastError = "getBestMove timeout"
+        log("getBestMove TIMEOUT killing process")
         killProcess()
         return ""
     }
@@ -211,9 +277,13 @@ class ChessEngine {
     fun getCandidates(fen: String, depth: Int, movetimeMs: Int, multiPv: Int): List<Candidate> {
         if (!ensureRunning()) return emptyList()
         val n = multiPv.coerceIn(1, 8)
+        log("getCandidates depth=$depth movetime=$movetimeMs multiPv=$n fen=$fen")
         setOption("MultiPV", n.toString())
         send("isready")
-        if (!waitFor("readyok", 1000)) lastError = "readyok timeout in getCandidates"
+        if (!waitFor("readyok", 1000)) {
+            lastError = "readyok timeout in getCandidates"
+            log("getCandidates readyok TIMEOUT")
+        }
         send("stop")
         drain(40)
         lines.clear()
@@ -245,6 +315,7 @@ class ChessEngine {
                 val parts = line.split(" ")
                 val mv = parts.getOrNull(1)?.trim()?.lowercase()
                 if (!mv.isNullOrEmpty() && mv != "(none)") bestMoveUci = mv
+                log("getCandidates got bestmove=$mv")
                 break
             }
             val m = mpv.find(line) ?: continue
@@ -261,17 +332,21 @@ class ChessEngine {
         if (!sawBestmove && best.isEmpty()) {
             send("stop")
             lastError = "getCandidates timeout"
+            log("getCandidates TIMEOUT killing process")
             killProcess()
             return emptyList()
         }
 
-        return best.entries
+        val out = best.entries
             .map { Candidate(it.key, it.value) }
             .sortedByDescending { it.scoreCp }
+        log("getCandidates result=${out.joinToString { "${it.uci}:${it.scoreCp}" }}")
+        return out
     }
 
     @Synchronized
     fun stop() {
+        log("stop() called")
         lastError = ""
         stopInternal()
     }
