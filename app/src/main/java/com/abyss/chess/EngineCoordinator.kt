@@ -9,7 +9,6 @@ import com.github.bhlangonijr.chesslib.Board
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.atomic.AtomicBoolean
 
 object EngineCoordinator {
@@ -51,7 +50,6 @@ object EngineCoordinator {
     @Volatile private var analysisGeneration: Long = 0L
     @Volatile private var failedSignature: String? = null
 
-    // Same FEN always resolves to the same move — kills arrow wavering.
     private val fenMoveCache = HashMap<String, String>()
 
     @Volatile var boardLastSeenMs: Long = 0L
@@ -256,6 +254,7 @@ object EngineCoordinator {
 
     fun isStarted(): Boolean = engineReady.get()
     fun isLearned(): Boolean = true
+    fun isBusy(): Boolean = busy.get()
 
     fun onBoardSignatureSeen(signature: String) {
         if (signature.startsWith("diag|")) {
@@ -366,13 +365,15 @@ object EngineCoordinator {
                 acceptedPlacement = state.placement
                 acceptedSideToMove = sideWhite
             }
-            analysisGeneration++
-            gen = analysisGeneration
             if (busy.get()) {
-                queuedState = state
-                queuedContext = app
+                if (sig != lastProcessedSignature) {
+                    queuedState = state
+                    queuedContext = app
+                }
                 return
             }
+            analysisGeneration++
+            gen = analysisGeneration
             busy.set(true)
             lastProcessedSignature = sig
             lastState = state
@@ -414,19 +415,17 @@ object EngineCoordinator {
                         move = cached
                     } else {
                         statusText = "Thinking... | $base2"
-                        val computed = withTimeoutOrNull(9000L) {
-                            EloManager.pickMove(
-                                engine,
-                                fen,
-                                targetElo,
-                                depth,
-                                thinkMs,
-                                certain = true
-                            )
-                        }
+                        val computed = EloManager.pickMove(
+                            engine,
+                            fen,
+                            targetElo,
+                            depth,
+                            thinkMs,
+                            certain = true
+                        )
 
                         if (gen != analysisGeneration) return@launch
-                        if (computed == null || !isLegalUci(fen, computed)) {
+                        if (!isLegalUci(fen, computed)) {
                             failedSignature = sig
                             statusText = "Engine timeout | $base2"
                             ArrowOverlayRenderer.clear()
@@ -503,8 +502,6 @@ object EngineCoordinator {
     private fun resolveTurn(state: BoardState, ti: TurnInfer): TurnRes {
         val accSide = acceptedSideToMove
 
-        // Locked while placement is unchanged — a flickering turn label can
-        // no longer flip the FEN or re-roll the arrow.
         if (ti.samePlacement && accSide != null) {
             return TurnRes(accSide, true)
         }
