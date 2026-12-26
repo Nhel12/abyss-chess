@@ -1,7 +1,7 @@
 package com.abyss.chess
 
 object AppInfo {
-    const val VERSION_NAME: String = "V247"
+    const val VERSION_NAME: String = "V251"
 
     val instructionsText: String = """
 ABYSS CHESS — SETUP
@@ -17,29 +17,27 @@ ABYSS CHESS — SETUP
 """.trimIndent()
 
     val whatsNew: List<String> = listOf(
-        "Promotion piece shown in panel — status line now reads Play e7 → e8=Q (or =R/=B/=N)",
-        "Arrow delay fixed — clear fires on first signature sighting, not after the stability gate",
-        "Strength config cached — no more 5-option + isready re-send on every move",
-        "Redundant MultiPV/isready skipped in getCandidates when config unchanged",
-        "FEN now includes castling rights (KQkq) and en passant square",
-        "Pawn promotion handled natively by Stockfish search",
-        "Stockfish bestmove is authoritative — fixes wrong/indecisive arrow when MultiPV cutoffs are unsorted",
-        "Arrow no longer replays the old move on the new board — lastMove/lastFen cleared on new signature",
-        "Thinking... loop fixed — generation no longer increments while busy; running search is not killed",
+        "Elo now drives depth and think automatically — 2500 sets depth 18 / think 1200",
+        "Elo hard-capped at 3200 — anything above clamps down to 3200",
+        "Arrow flicker fixed — clear is debounced 120ms; ghost animation frames no longer blink it",
+        "Arrow clears within ~120ms of a real move, not on every transient frame",
+        "Certain mode no longer forces depth 18 / think 800 — scales with Elo for a true 2500 feel",
+        "Promotion piece shown in panel — status line reads Play e7 → e8=Q (or =R/=B/=N)",
+        "Strength config cached — no re-send every move",
+        "FEN includes castling rights (KQkq) and en passant square",
+        "Stockfish bestmove is authoritative — no wavering when MultiPV cutoffs are unsorted",
+        "Arrow no longer replays the old move on the new board",
+        "Thinking... loop fixed — generation no longer increments while busy",
         "Candidate scores no longer mix depths — cleared per depth and overwritten",
         "Mate scores parsed and converted to cp so antiMiss sees forced mates",
-        "Accessibility service no longer spams force re-analysis while engine is busy",
         "Engine Log popup added — Logs button opens overlay with Copy, Clear, Close",
-        "In-memory log ring buffer (300 lines) — no file permission needed to read it",
-        "Manual Elo focus fixed — overlay releases focus after Set/Done, Chess.com stays active window",
-        "Duplicate arrow fixed — overlay renderer drops stale setArrow posts with a generation token",
-        "First-move cold-start fix — pending board no longer dispatches before engine boot completes",
+        "In-memory log ring buffer (300 lines) — no file permission needed",
+        "Manual Elo focus fixed — overlay releases focus after Set/Done",
+        "Duplicate arrow fixed — overlay renderer drops stale setArrow posts",
+        "First-move cold-start fix — pending board no longer dispatches before engine boot",
         "Engine hang fixed — UCI reader is non-blocking with real timeouts and auto-restart",
-        "Overlay readiness fix — arrow overlay is added proactively, arr=yes instead of arr=no",
+        "Overlay readiness fix — arr=yes instead of arr=no",
         "Home screen fonts enlarged for readability",
-        "Build fix — raised Gradle heap to 4g to stop APK packager OOM on native libs",
-        "Build fix — added JitPack repository for chesslib dependency",
-        "Build fix — added android.useAndroidX=true to gradle.properties",
-        "Build fix — restored include(\":app\") so assembleDebug resolves the app module"
+        "Build fix — Gradle heap 4g, JitPack for chesslib, useAndroidX, include(:app)"
     )
 }
