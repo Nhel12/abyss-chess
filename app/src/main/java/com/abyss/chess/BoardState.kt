@@ -26,8 +26,11 @@ data class BoardState(
         private val EMPTY_RE = Regex("""^([a-h][1-8]),\s*empty$""", RegexOption.IGNORE_CASE)
         private val TO_MOVE_RE = Regex("""(White|Black)(?:'s)?\s+(?:to move|turn)""", RegexOption.IGNORE_CASE)
 
-        fun fenFor(placement: Map<String, Char>, whiteToMove: Boolean): String =
-            buildFen(placement, whiteToMove)
+        fun fenFor(
+            placement: Map<String, Char>,
+            whiteToMove: Boolean,
+            prevPlacement: Map<String, Char>? = null
+        ): String = buildFen(placement, whiteToMove, prevPlacement)
 
         fun fromAccessibility(root: AccessibilityNodeInfo?): BoardState? {
             if (root == null) return null
@@ -153,14 +156,57 @@ data class BoardState(
 
             val turnKnown = sideToMove != null
             val stm = sideToMove ?: playerIsWhite
-            val fen = buildFen(pieces, stm)
+            val fen = buildFen(pieces, stm, null)
             val stmTag = if (turnKnown) (if (stm) "w" else "b") else "?"
             val sig = stmTag + "|" +
                 pieces.entries.sortedBy { it.key }.joinToString(",") { "${it.key}${it.value}" }
             return BoardState(pieces, stm, turnKnown, playerIsWhite, orientationKnown, rects, fen, sig)
         }
 
-        private fun buildFen(pieces: Map<String, Char>, whiteToMove: Boolean): String {
+        private fun castlingRights(pieces: Map<String, Char>): String {
+            val sb = StringBuilder()
+            if (pieces["e1"] == 'K') {
+                if (pieces["h1"] == 'R') sb.append('K')
+                if (pieces["a1"] == 'R') sb.append('Q')
+            }
+            if (pieces["e8"] == 'k') {
+                if (pieces["h8"] == 'r') sb.append('k')
+                if (pieces["a8"] == 'r') sb.append('q')
+            }
+            return if (sb.isEmpty()) "-" else sb.toString()
+        }
+
+        private fun enPassantSquare(
+            pieces: Map<String, Char>,
+            prev: Map<String, Char>?,
+            whiteToMove: Boolean
+        ): String {
+            if (prev == null) return "-"
+            if (whiteToMove) {
+                for (f in 'a'..'h') {
+                    val from = "$f" + "7"
+                    val to = "$f" + "5"
+                    if (prev[from] == 'p' && pieces[to] == 'p' && pieces[from] == null) {
+                        return "$f" + "6"
+                    }
+                }
+            } else {
+                for (f in 'a'..'h') {
+                    val from = "$f" + "2"
+                    val to = "$f" + "4"
+                    if (prev[from] == 'P' && pieces[to] == 'P' && pieces[from] == null) {
+                        return "$f" + "3"
+                    }
+                }
+            }
+            return "-"
+        }
+
+        private fun buildFen(
+            pieces: Map<String, Char>,
+            whiteToMove: Boolean,
+            prev: Map<String, Char>?
+        ): String {
             val sb = StringBuilder()
             for (rank in 8 downTo 1) {
                 var empty = 0
@@ -176,7 +222,10 @@ data class BoardState(
                 if (rank > 1) sb.append('/')
             }
             sb.append(if (whiteToMove) " w " else " b ")
-            sb.append("- - 0 1")
+            sb.append(castlingRights(pieces))
+            sb.append(' ')
+            sb.append(enPassantSquare(pieces, prev, whiteToMove))
+            sb.append(" 0 1")
             return sb.toString()
         }
     }
