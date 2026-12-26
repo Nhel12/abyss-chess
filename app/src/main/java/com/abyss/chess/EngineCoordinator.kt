@@ -273,8 +273,6 @@ object EngineCoordinator {
         arrowCleared = true
         arrowInvalidated = true
         arrowSignature = null
-        lastMove = null
-        lastFen = null
         statusText = "Sync..."
     }
 
@@ -357,6 +355,7 @@ object EngineCoordinator {
             colorLocked = true
         }
         val playerWhite = userIsWhite
+        val prevPlacement = acceptedPlacement
 
         var gen = 0L
         var sideWhite: Boolean = state.sideToMove
@@ -406,8 +405,7 @@ object EngineCoordinator {
                     return@launch
                 }
 
-                val fen = if (state.turnKnown) state.fen
-                else BoardState.fenFor(state.placement, sideWhite)
+                val fen = BoardState.fenFor(state.placement, sideWhite, prevPlacement)
 
                 var move = lastMove
 
