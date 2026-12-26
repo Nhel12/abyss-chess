@@ -25,7 +25,7 @@ class ChessAccessibilityService : AccessibilityService() {
         override fun run() {
             if (!active) return
             pollActiveWindow()
-            mainHandler.postDelayed(this, 120L)
+            mainHandler.postDelayed(this, 100L)
         }
     }
 
@@ -110,20 +110,11 @@ class ChessAccessibilityService : AccessibilityService() {
         if (sig != pendingSignature) {
             pendingSignature = sig
             pendingSince = now
-            // First sighting of a new position: clear the old arrow NOW,
-            // not after the stability gate.
             EngineCoordinator.onBoardSignatureSeen(sig)
             return
         }
-        if (now - pendingSince < 220L) return
-        if (sig == lastSignature) {
-            if (!EngineCoordinator.restoreArrowIfUnchanged(sig)) {
-                if (!EngineCoordinator.isBusy()) {
-                    EngineCoordinator.onBoardState(state, this, force = true)
-                }
-            }
-            return
-        }
+        if (now - pendingSince < 150L) return
+        if (sig == lastSignature) return
         lastSignature = sig
         EngineCoordinator.onBoardState(state, this, force = false)
     }
@@ -149,7 +140,7 @@ class ChessAccessibilityService : AccessibilityService() {
                     }
                 }
             }
-        }, 120)
+        }, 100)
     }
 
     override fun onInterrupt() {}
