@@ -56,6 +56,8 @@ object EngineCoordinator {
     @Volatile var boardLastValidMs: Long = 0L
         private set
 
+    @Volatile private var lastDiagMs: Long = 0L
+
     private val START_PLACEMENT: Map<String, Char> = buildStartPlacement()
 
     private fun buildStartPlacement(): Map<String, Char> {
@@ -147,7 +149,16 @@ object EngineCoordinator {
     }
 
     fun onBoardInvalid() {
-        if (statusText.contains("Capture active")) statusText = "Sync..."
+        val now = System.currentTimeMillis()
+        lastDiagMs = now
+        // Hold the last valid board through diag for up to 2s. A diag frame is
+        // usually a tree-walk timeout mid-animation — the next valid poll comes
+        // 200-400ms later. Only drop to Sync if diag persists past 2s.
+        val sinceValid = now - boardLastValidMs
+        if (boardLastValidMs > 0L && sinceValid < 2000L) return
+        if (statusText.contains("Capture active") || statusText.startsWith("Play ") || statusText.startsWith("Thinking")) {
+            statusText = "Sync..."
+        }
     }
 
     fun ensureStarted(context: Context): Boolean {
@@ -162,10 +173,10 @@ object EngineCoordinator {
             val inst = ChessAccessibilityService.instance
             if (inst != null) {
                 inst.setActive(true)
-                if (ChessAccessibilityService.isEnabled(app)) {
-                    statusText = "Accessibility ready"
+                statusText = if (ChessAccessibilityService.isEnabled(app)) {
+                    "Accessibility ready"
                 } else {
-                    statusText = "Enable Accessibility"
+                    "Enable Accessibility"
                 }
             } else if (ChessAccessibilityService.isEnabled(app)) {
                 statusText = "Accessibility enabled — waiting for service"
@@ -186,9 +197,7 @@ object EngineCoordinator {
                 engineReady.set(true)
                 started = true
                 val inst = ChessAccessibilityService.instance
-                if (inst != null) {
-                    inst.setActive(true)
-                }
+                if (inst != null) inst.setActive(true)
                 statusText = when {
                     !ChessAccessibilityService.isEnabled(app) -> "Enable Accessibility"
                     inst == null -> "Accessibility enabled — waiting for service"
@@ -241,6 +250,7 @@ object EngineCoordinator {
         analysisGeneration++
         boardLastSeenMs = 0L
         boardLastValidMs = 0L
+        lastDiagMs = 0L
         colorLocked = false
         statusText = "Stopped"
     }
@@ -338,9 +348,7 @@ object EngineCoordinator {
         }
         if (failedSignature != null) failedSignature = null
 
-        if (sig == lastProcessedSignature && !force) {
-            return
-        }
+        if (sig == lastProcessedSignature && !force) return
 
         if (!arrowCleared) {
             ArrowOverlayRenderer.clear()
@@ -499,21 +507,13 @@ object EngineCoordinator {
     private fun resolveTurn(state: BoardState, ti: TurnInfer): TurnRes {
         val accSide = acceptedSideToMove
 
-        if (ti.samePlacement && accSide != null) {
-            return TurnRes(accSide, true)
-        }
+        if (ti.samePlacement && accSide != null) return TurnRes(accSide, true)
 
         if (isStartPosition(state.placement)) return TurnRes(true, true)
         if (state.turnKnown) return TurnRes(state.sideToMove, true)
 
-        if (ti.changed && ti.confident) {
-            return TurnRes(ti.sideWhite, true)
-        }
-
-        if (acceptedPlacement == null) {
-            return TurnRes(state.sideToMove, true)
-        }
-
+        if (ti.changed && ti.confident) return TurnRes(ti.sideWhite, true)
+        if (acceptedPlacement == null) return TurnRes(state.sideToMove, true)
         return TurnRes(accSide ?: ti.sideWhite, true)
     }
 
@@ -536,8 +536,7 @@ object EngineCoordinator {
         val prevSide = acceptedSideToMove
 
         if (prev == null || prev == state.placement) {
-            val s = if (state.turnKnown) state.sideToMove
-            else (prevSide ?: state.sideToMove)
+            val s = if (state.turnKnown) state.sideToMove else (prevSide ?: state.sideToMove)
             return TurnInfer(s, false, false, true)
         }
 
