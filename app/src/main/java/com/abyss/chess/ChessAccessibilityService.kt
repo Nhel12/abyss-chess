@@ -18,12 +18,21 @@ class ChessAccessibilityService : AccessibilityService() {
     private val executor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
     @Volatile private var lastParseMs = 0L
+    @Volatile private var lastPkgLogMs = 0L
+    @Volatile private var lastDiagLogMs = 0L
     @Volatile var active: Boolean = false
         private set
 
     private val pollRunnable = object : Runnable {
         override fun run() {
-            if (!active) return
+            if (!active) {
+                if (EngineCoordinator.isStarted()) {
+                    setActive(true)
+                } else {
+                    mainHandler.postDelayed(this, 200L)
+                    return
+                }
+            }
             pollActiveWindow()
             mainHandler.postDelayed(this, 100L)
         }
@@ -33,8 +42,11 @@ class ChessAccessibilityService : AccessibilityService() {
         val was = active
         active = v
         if (v && !was) {
+            ChessEngine.log("AX active")
+            mainHandler.removeCallbacks(pollRunnable)
             mainHandler.post(pollRunnable)
         } else if (!v && was) {
+            ChessEngine.log("AX inactive")
             mainHandler.removeCallbacks(pollRunnable)
         }
     }
@@ -42,17 +54,30 @@ class ChessAccessibilityService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
-        active = EngineCoordinator.isStarted()
+        ChessEngine.log("AX connected started=${EngineCoordinator.isStarted()}")
         EngineCoordinator.statusText = "Accessibility connected"
-        if (active) {
-            mainHandler.post(pollRunnable)
+        if (EngineCoordinator.isStarted()) {
+            setActive(true)
+        } else {
+            mainHandler.removeCallbacks(pollRunnable)
+            mainHandler.postDelayed(pollRunnable, 200L)
         }
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        if (!active || event == null) return
+        if (event == null) return
+        if (!active) {
+            if (EngineCoordinator.isStarted()) {
+                setActive(true)
+            } else {
+                return
+            }
+        }
         val pkg = event.packageName?.toString() ?: return
-        if (pkg != "com.chess") return
+        if (pkg != "com.chess") {
+            logPkg(pkg)
+            return
+        }
 
         EngineCoordinator.noteChessEvent()
 
@@ -63,11 +88,23 @@ class ChessAccessibilityService : AccessibilityService() {
         requestParse()
     }
 
+    private fun logPkg(pkg: String) {
+        val now = System.currentTimeMillis()
+        if (now - lastPkgLogMs < 5000L) return
+        lastPkgLogMs = now
+        ChessEngine.log("AX pkg=$pkg")
+    }
+
     private fun pollActiveWindow() {
-        if (!active) return
+        if (!active) {
+            if (EngineCoordinator.isStarted()) setActive(true) else return
+        }
         val root = rootInActiveWindow ?: return
         val pkg = root.packageName?.toString() ?: return
-        if (pkg != "com.chess") return
+        if (pkg != "com.chess") {
+            logPkg(pkg)
+            return
+        }
 
         EngineCoordinator.noteChessEvent()
         requestParse()
@@ -88,10 +125,12 @@ class ChessAccessibilityService : AccessibilityService() {
                 }
                 val state = BoardState.fromAccessibility(root)
                 if (state == null) {
+                    ChessEngine.log("parse null")
                     scheduleRetry()
                     return@execute
                 }
                 if (state.signature.startsWith("diag|")) {
+                    logDiag(state.signature)
                     EngineCoordinator.onBoardInvalid()
                     scheduleRetry()
                     return@execute
@@ -102,6 +141,13 @@ class ChessAccessibilityService : AccessibilityService() {
                 parsing.set(false)
             }
         }
+    }
+
+    private fun logDiag(sig: String) {
+        val now = System.currentTimeMillis()
+        if (now - lastDiagLogMs < 1000L) return
+        lastDiagLogMs = now
+        ChessEngine.log("parse $sig")
     }
 
     private fun dispatch(state: BoardState) {
@@ -130,6 +176,7 @@ class ChessAccessibilityService : AccessibilityService() {
                         val root = rootInActiveWindow ?: return@execute
                         val state = BoardState.fromAccessibility(root) ?: return@execute
                         if (state.signature.startsWith("diag|")) {
+                            logDiag(state.signature)
                             EngineCoordinator.onBoardInvalid()
                             return@execute
                         }
@@ -148,6 +195,7 @@ class ChessAccessibilityService : AccessibilityService() {
     override fun onDestroy() {
         runCatching { mainHandler.removeCallbacks(pollRunnable) }
         runCatching { executor.shutdownNow() }
+        ChessEngine.log("AX destroyed")
         if (instance === this) instance = null
         super.onDestroy()
     }
