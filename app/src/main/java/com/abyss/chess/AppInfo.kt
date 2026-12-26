@@ -1,7 +1,7 @@
 package com.abyss.chess
 
 object AppInfo {
-    const val VERSION_NAME: String = "V257"
+    const val VERSION_NAME: String = "V258"
 
     val instructionsText: String = """
 ABYSS CHESS — SETUP
@@ -31,4 +31,14 @@ ABYSS CHESS — SETUP
         "Stockfish bestmove is authoritative — no wavering when MultiPV cutoffs are unsorted",
         "Thinking... loop fixed — generation no longer increments while busy",
         "Candidate scores no longer mix depths — cleared per depth and overwritten",
-        "Mate scores parsed and converted to cp so anti
+        "Mate scores parsed and converted to cp so antiMiss sees forced mates",
+        "Engine Log popup added — Logs button opens overlay with Copy, Clear, Close",
+        "In-memory log ring buffer (300 lines) — no file permission needed",
+        "Manual Elo focus fixed — overlay releases focus after Set/Done",
+        "First-move cold-start fix — pending board no longer dispatches before engine boot",
+        "Engine hang fixed — UCI reader is non-blocking with real timeouts and auto-restart",
+        "Overlay readiness fix — arr=yes instead of arr=no",
+        "Home screen fonts enlarged for readability",
+        "Build fix — Gradle heap 4g, JitPack for chesslib, useAndroidX, include(:app)"
+    )
+}
