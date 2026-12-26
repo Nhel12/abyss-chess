@@ -1,6 +1,8 @@
 package com.abyss.chess
 
 import android.app.Service
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
@@ -23,6 +25,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
+import android.widget.Toast
 
 class ControlOverlayService : Service() {
 
@@ -42,6 +45,10 @@ class ControlOverlayService : Service() {
     private var abBtn: Button? = null
     private var amBtn: Button? = null
     private var humBtn: Button? = null
+
+    private var logWindow: LinearLayout? = null
+    private var logText: TextView? = null
+    private var logParams: WindowManager.LayoutParams? = null
 
     private var autoCollapsedOnce = false
     private var isEditingElo = false
@@ -70,6 +77,7 @@ class ControlOverlayService : Service() {
             abBtn?.text = "AB:${if (EloManager.antiBlunder) "ON" else "OFF"}"
             amBtn?.text = "AM:${if (EloManager.antiMiss) "ON" else "OFF"}"
             humBtn?.text = "HUM:${if (EloManager.humanizer) "ON" else "OFF"}"
+            if (logWindow != null) refreshLogs()
             if (EngineCoordinator.isStarted() && !autoCollapsedOnce && !isEditingElo) {
                 autoCollapsedOnce = true
                 minimize()
@@ -368,17 +376,147 @@ class ControlOverlayService : Service() {
         row2.addView(amBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         row2.addView(humBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
 
+        val row3 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+
+        val logsBtn = compactBtn("Logs").apply {
+            setOnClickListener { toggleLogWindow() }
+        }
+
+        row3.addView(logsBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+
         panel.addView(header)
         panel.addView(statusText)
         panel.addView(sliderRow1)
         panel.addView(sliderRow2)
         panel.addView(row1)
         panel.addView(row2)
+        panel.addView(row3)
         panel.addView(buildInfoSection())
 
         scroll.addView(panel)
         outer.addView(scroll)
         return outer
+    }
+
+    private fun toggleLogWindow() {
+        if (logWindow != null) {
+            closeLogWindow()
+        } else {
+            openLogWindow()
+        }
+    }
+
+    private fun openLogWindow() {
+        try {
+            val dm = resources.displayMetrics
+            val width = (dm.widthPixels * 0.92f).toInt().coerceAtLeast(dp(280))
+            val height = (dm.heightPixels * 0.55f).toInt().coerceAtLeast(dp(220))
+
+            val box = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(10), dp(8), dp(10), dp(8))
+                background = GradientDrawable().apply {
+                    setColor(Color.parseColor("#F2101820"))
+                    cornerRadius = dp(12).toFloat()
+                    setStroke(dp(1), Color.parseColor("#AA00FFAA"))
+                }
+                layoutParams = LinearLayout.LayoutParams(width, height)
+            }
+
+            val head = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+
+            val logTitle = TextView(this).apply {
+                text = "Engine Log"
+                setTextColor(Color.parseColor("#00FFAA"))
+                textSize = 13f
+                setTypeface(typeface, Typeface.BOLD)
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+
+            val copyBtn = compactBtn("Copy").apply {
+                setOnClickListener { copyLogs() }
+            }
+
+            val clearBtn = compactBtn("Clear").apply {
+                setOnClickListener {
+                    ChessEngine.clearLogs()
+                    refreshLogs()
+                }
+            }
+
+            val closeBtn = compactBtn("Close").apply {
+                setOnClickListener { closeLogWindow() }
+            }
+
+            head.addView(logTitle)
+            head.addView(copyBtn)
+            head.addView(clearBtn)
+            head.addView(closeBtn)
+
+            val scroll = ScrollView(this).apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    0,
+                    1f
+                )
+                isFillViewport = true
+                isVerticalScrollBarEnabled = true
+            }
+
+            logText = TextView(this).apply {
+                setTextColor(Color.parseColor("#CCCCCC"))
+                textSize = 9f
+                typeface = Typeface.MONOSPACE
+                setPadding(dp(4), dp(4), dp(4), dp(4))
+                text = ChessEngine.recentLogs()
+            }
+
+            scroll.addView(logText)
+            box.addView(head)
+            box.addView(scroll)
+
+            logParams = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+                        or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT
+            ).apply {
+                gravity = Gravity.CENTER
+            }
+
+            wm.addView(box, logParams)
+            logWindow = box
+            refreshLogs()
+        } catch (t: Throwable) {
+            Toast.makeText(this, "Log window failed: ${t.message}", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun refreshLogs() {
+        val tv = logText ?: return
+        val logs = ChessEngine.recentLogs()
+        tv.text = if (logs.isEmpty()) "(no engine logs yet)" else logs
+    }
+
+    private fun copyLogs() {
+        val logs = ChessEngine.recentLogs()
+        val cb = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        cb.setPrimaryClip(ClipData.newPlainText("AbyssEngineLog", logs))
+        Toast.makeText(this, "Logs copied (${logs.count { it == '\n' } + 1} lines)", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun closeLogWindow() {
+        val w = logWindow ?: return
+        runCatching { wm.removeView(w) }
+        logWindow = null
+        logText = null
+        logParams = null
     }
 
     private fun setPanelFocusable(focusable: Boolean) {
@@ -525,6 +663,7 @@ class ControlOverlayService : Service() {
     }
 
     override fun onDestroy() {
+        closeLogWindow()
         releasePanelFocus()
         handler.removeCallbacks(statusUpdater)
         root?.let { runCatching { wm.removeView(it) } }
