@@ -1,7 +1,7 @@
 package com.abyss.chess
 
 object AppInfo {
-    const val VERSION_NAME: String = "V232"
+    const val VERSION_NAME: String = "V236"
 
     val instructionsText: String = """
 ABYSS CHESS — SETUP
@@ -17,14 +17,16 @@ ABYSS CHESS — SETUP
 """.trimIndent()
 
     val whatsNew: List<String> = listOf(
+        "Thinking... loop fixed — generation no longer increments while busy; running search is not killed",
+        "Candidate scores no longer mix depths — cleared per depth and overwritten, fixes wavering/wrong arrow",
+        "Mate scores parsed and converted to cp so antiMiss sees forced mates",
+        "Accessibility service no longer spams force re-analysis while engine is busy",
         "Engine Log popup added — Logs button opens overlay with Copy, Clear, Close",
         "In-memory log ring buffer (300 lines) — no file permission needed to read it",
         "Arrow wavering fixed — side-to-move locked to placement; flickering turn label can't flip the FEN",
         "Move cached per FEN — same position always shows the same arrow",
-        "Hard 9s watchdog — 'Thinking...' can no longer hang; drops to Engine timeout instead",
         "Manual Elo focus fixed — overlay releases focus after Set/Done, Chess.com stays active window",
         "Duplicate arrow fixed — overlay renderer drops stale setArrow posts with a generation token",
-        "High-depth search deadline extended; bestmove fallback added to candidate parsing",
         "First-move cold-start fix — pending board no longer dispatches before engine boot completes",
         "Engine hang fixed — UCI reader is non-blocking with real timeouts and auto-restart",
         "Overlay readiness fix — arrow overlay is added proactively, arr=yes instead of arr=no",
@@ -34,7 +36,6 @@ ABYSS CHESS — SETUP
         "Build fix — added android.useAndroidX=true to gradle.properties",
         "Build fix — restored include(\":app\") so assembleDebug resolves the app module",
         "Sync freeze fixed — arrow restores or re-analyzes when ghost/animation frames end",
-        "Engine evaluates multiple plans (MultiPV 4) at deeper search for a decisive best move",
         "Status line shows real board source (Src:AX) instead of hardcoded Cap:OFF",
         "Turn gate can no longer freeze — every position resolves to a side"
     )
