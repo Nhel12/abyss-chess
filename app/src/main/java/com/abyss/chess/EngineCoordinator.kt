@@ -147,9 +147,7 @@ object EngineCoordinator {
     }
 
     fun onBoardInvalid() {
-        // Do not clear the arrow here. A diag frame is usually a mid-animation
-        // snapshot. If it becomes persistent, the valid-board watchdog clears it.
-        statusText = "Sync..."
+        if (statusText.contains("Capture active")) statusText = "Sync..."
     }
 
     fun ensureStarted(context: Context): Boolean {
@@ -161,7 +159,19 @@ object EngineCoordinator {
         ArrowOverlayRenderer.ensureReady(app)
 
         if (engineReady.get()) {
-            ChessAccessibilityService.instance?.setActive(true)
+            val inst = ChessAccessibilityService.instance
+            if (inst != null) {
+                inst.setActive(true)
+                if (ChessAccessibilityService.isEnabled(app)) {
+                    statusText = "Accessibility ready"
+                } else {
+                    statusText = "Enable Accessibility"
+                }
+            } else if (ChessAccessibilityService.isEnabled(app)) {
+                statusText = "Accessibility enabled — waiting for service"
+            } else {
+                statusText = "Enable Accessibility"
+            }
             return true
         }
 
@@ -175,11 +185,14 @@ object EngineCoordinator {
                 engine.start(app.applicationInfo.nativeLibraryDir)
                 engineReady.set(true)
                 started = true
-                ChessAccessibilityService.instance?.setActive(true)
-                statusText = if (ChessAccessibilityService.isEnabled(app)) {
-                    "Accessibility ready"
-                } else {
-                    "Enable Accessibility"
+                val inst = ChessAccessibilityService.instance
+                if (inst != null) {
+                    inst.setActive(true)
+                }
+                statusText = when {
+                    !ChessAccessibilityService.isEnabled(app) -> "Enable Accessibility"
+                    inst == null -> "Accessibility enabled — waiting for service"
+                    else -> "Accessibility ready"
                 }
             } catch (t: Throwable) {
                 engineReady.set(false)
@@ -291,12 +304,6 @@ object EngineCoordinator {
     fun isLearned(): Boolean = true
     fun isBusy(): Boolean = busy.get()
 
-    /**
-     * Track the newest signature. No arrow clear here — the arrow clears once in
-     * onBoardState after the service's stability gate accepts the new placement.
-     * That single clear is what removes the flicker: transient animation frames
-     * never fire a clear because they never pass the gate.
-     */
     fun onBoardSignatureSeen(signature: String) {
         if (signature.startsWith("diag|")) {
             onBoardInvalid()
@@ -332,12 +339,9 @@ object EngineCoordinator {
         if (failedSignature != null) failedSignature = null
 
         if (sig == lastProcessedSignature && !force) {
-            // No board change. Arrow for this position is already shown (or was
-            // legitimately cleared on opponent's turn). Nothing to do.
             return
         }
 
-        // New position — single clear, no timer, no restore blink.
         if (!arrowCleared) {
             ArrowOverlayRenderer.clear()
             arrowCleared = true
