@@ -273,6 +273,8 @@ object EngineCoordinator {
         arrowCleared = true
         arrowInvalidated = true
         arrowSignature = null
+        lastMove = null
+        lastFen = null
         statusText = "Sync..."
     }
 
@@ -342,6 +344,8 @@ object EngineCoordinator {
                 statusText = "Sync..."
             }
             arrowInvalidated = true
+            lastMove = null
+            lastFen = null
         }
 
         if (isStartPosition(state.placement)) {
